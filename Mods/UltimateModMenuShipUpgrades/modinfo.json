@@ -1,0 +1,36 @@
+{
+    "Anno":  7,
+    "Version":  "0.1.5",
+    "ModID":  "UltimateModMenuShipUpgrades",
+    "DeprecateIds":  [
+
+                     ],
+    "LoadAfterIds":  [
+
+                     ],
+    "IncompatibleIds":  [
+
+                        ],
+    "ModDependencies":  [
+
+                        ],
+    "Category":  {
+                     "English":  "Cheat",
+                     "German":  "Cheat"
+                 },
+    "ModName":  {
+                    "English":  "Ultimate Mod Menu Ship Upgrades",
+                    "German":  "Ultimate Mod Menu Ship Upgrades"
+                },
+    "Description":  {
+                        "English":  "Adds selectable ship movement, maximum hit point, and health regeneration items for Ultimate Mod Menu.",
+                        "German":  "Adds selectable ship movement, maximum hit point, and health regeneration items for Ultimate Mod Menu."
+                    },
+    "KnownIssues":  [
+
+                    ],
+    "DLCDependencies":  [
+
+                        ],
+    "CreatorName":  "Ultimate Mod Menu"
+}

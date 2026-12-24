@@ -1,5 +1,6 @@
-# Final build outputs
+# Build outputs (root and per-project)
 Build/
+**/Build/
 
 # Intermediate build directories (Visual Studio x64 output)
 # Note: NOT using a blanket x64/ — the DirectX SDK has Lib/x64/ which must be kept

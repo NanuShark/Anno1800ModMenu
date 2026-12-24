@@ -1,0 +1,23 @@
+{
+  "Anno": 7,
+  "Version": "0.1.0",
+  "ModID": "UltimateModMenuInfluence",
+  "LoadAfterIds": [],
+  "IncompatibleIds": [],
+  "ModDependencies": [],
+  "Category": {
+    "English": "Cheat",
+    "German": "Cheat"
+  },
+  "ModName": {
+    "English": "Ultimate Mod Menu Influence Settings",
+    "German": "Ultimate Mod Menu Influence Settings"
+  },
+  "Description": {
+    "English": "Optional restart-applied influence generation settings for residences.",
+    "German": "Optional restart-applied influence generation settings for residences."
+  },
+  "KnownIssues": [],
+  "DLCDependencies": [],
+  "CreatorName": "Ultimate Mod Menu"
+}

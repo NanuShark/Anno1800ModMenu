@@ -1,0 +1,23 @@
+{
+  "Anno": 7,
+  "Version": "0.1.0",
+  "ModID": "UltimateModMenuProduction",
+  "LoadAfterIds": [],
+  "IncompatibleIds": [],
+  "ModDependencies": [],
+  "Category": {
+    "English": "Cheat",
+    "German": "Cheat"
+  },
+  "ModName": {
+    "English": "Ultimate Mod Menu Production Settings",
+    "German": "Ultimate Mod Menu Production Settings"
+  },
+  "Description": {
+    "English": "Provides restart-applied production, factory storage, and residence density settings for Ultimate Mod Menu.",
+    "German": "Provides restart-applied production, factory storage, and residence density settings for Ultimate Mod Menu."
+  },
+  "KnownIssues": [],
+  "DLCDependencies": [],
+  "CreatorName": "Ultimate Mod Menu"
+}

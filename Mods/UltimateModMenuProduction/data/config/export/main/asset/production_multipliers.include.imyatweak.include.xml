@@ -1,0 +1,5 @@
+<ModOps>
+  <ModOp Path="//Values/FactoryBase/FactoryOutputs/Item[Amount='1']" Type="merge">
+    <Amount>1</Amount>
+  </ModOp>
+</ModOps>

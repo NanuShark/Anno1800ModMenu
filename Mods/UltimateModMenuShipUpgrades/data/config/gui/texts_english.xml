@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModOps>
+  <ModOp Type="add" Path="/TextExport/Texts">
+    <Text><GUID>2001000101</GUID><Text>Increases the equipped ship's movement speed by 50%.</Text></Text>
+    <Text><GUID>2001000102</GUID><Text>Increases the equipped ship's movement speed by 100%.</Text></Text>
+    <Text><GUID>2001000103</GUID><Text>Increases the equipped ship's movement speed by 150%.</Text></Text>
+    <Text><GUID>2001000104</GUID><Text>Increases the equipped ship's movement speed by 200%.</Text></Text>
+    <Text><GUID>2001000105</GUID><Text>Increases the equipped ship's maximum hit points by 50%.</Text></Text>
+    <Text><GUID>2001000106</GUID><Text>Increases the equipped ship's maximum hit points by 100%.</Text></Text>
+    <Text><GUID>2001000107</GUID><Text>Increases the equipped ship's maximum hit points by 150%.</Text></Text>
+    <Text><GUID>2001000108</GUID><Text>Increases the equipped ship's maximum hit points by 200%.</Text></Text>
+    <Text><GUID>2001000109</GUID><Text>Increases the equipped ship's health regeneration by 50%.</Text></Text>
+    <Text><GUID>2001000110</GUID><Text>Increases the equipped ship's health regeneration by 100%.</Text></Text>
+    <Text><GUID>2001000111</GUID><Text>Increases the equipped ship's health regeneration by 150%.</Text></Text>
+    <Text><GUID>2001000112</GUID><Text>Increases the equipped ship's health regeneration by 200%.</Text></Text>
+  </ModOp>
+</ModOps>

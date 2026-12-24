@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModOps>
+  <Include File="production_multipliers.include.xml" />
+  <Include File="production_speed_settings.include.xml" />
+  <Include File="storage_settings.include.xml" />
+  <Include File="residence_density_settings.include.xml" />
+</ModOps>

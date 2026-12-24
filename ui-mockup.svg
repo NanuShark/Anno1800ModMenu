@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="700" viewBox="0 0 1100 700">
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#18242a"/><stop offset="1" stop-color="#10171b"/></linearGradient>
+    <linearGradient id="accent" x2="1"><stop stop-color="#b47732"/><stop offset="1" stop-color="#e1ad58"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".42"/></filter>
+  </defs>
+  <rect width="1100" height="700" fill="#0b1013"/>
+  <rect x="80" y="38" width="940" height="624" rx="12" fill="url(#bg)" stroke="#52616a" stroke-width="1.5" filter="url(#shadow)"/>
+  <path d="M92 38h916a12 12 0 0 1 12 12v68H80V50a12 12 0 0 1 12-12z" fill="#202d33"/>
+  <rect x="80" y="112" width="940" height="2" fill="url(#accent)"/>
+  <circle cx="107" cy="76" r="13" fill="#bc843d"/><path d="M99 77l8-11 8 11-8 9z" fill="#f2d09a" opacity=".9"/>
+  <text x="132" y="72" fill="#f0ede5" font-family="Segoe UI,Arial" font-size="20" font-weight="700">ULTIMATE MOD MENU</text>
+  <text x="132" y="94" fill="#98a5a8" font-family="Segoe UI,Arial" font-size="12" letter-spacing="1.5">ANNO 1800  /  COMMUNITY TOOLKIT</text>
+  <text x="850" y="78" fill="#a7b2b5" font-family="Segoe UI,Arial" font-size="12">INTERFACE SCALE</text>
+  <rect x="850" y="87" width="120" height="4" rx="2" fill="#435057"/><rect x="850" y="87" width="73" height="4" rx="2" fill="#d9a34d"/><circle cx="923" cy="89" r="6" fill="#f0c978"/>
+  <text x="983" y="94" fill="#e9d5ad" font-family="Segoe UI,Arial" font-size="13">1.0×</text>
+  <rect x="80" y="114" width="940" height="54" fill="#151f24"/>
+  <rect x="98" y="122" width="104" height="38" rx="6" fill="#b47a35"/>
+  <text x="150" y="146" text-anchor="middle" fill="#fff7e9" font-family="Segoe UI,Arial" font-size="14" font-weight="700">RESOURCES</text>
+  <text x="249" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">SHIPS</text>
+  <text x="326" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">PRODUCTION</text>
+  <text x="447" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">POPULATION</text>
+  <text x="566" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">WORLD</text>
+  <text x="640" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">CHEATS</text>
+  <text x="718" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">TOOLS</text>
+  <text x="786" y="146" fill="#a8b3b5" font-family="Segoe UI,Arial" font-size="14">ABOUT</text>
+  <text x="112" y="211" fill="#f3eee4" font-family="Segoe UI,Arial" font-size="24" font-weight="600">Resource Manager</text>
+  <text x="112" y="236" fill="#9da9aa" font-family="Segoe UI,Arial" font-size="13">Adjust goods and coins for the current island economy.</text>
+  <rect x="112" y="258" width="876" height="1" fill="#334148"/>
+  <text x="112" y="296" fill="#d8a654" font-family="Segoe UI,Arial" font-size="12" font-weight="700" letter-spacing="1.4">CURRENT TARGET</text>
+  <rect x="112" y="310" width="876" height="58" rx="7" fill="#202c32" stroke="#34434a"/>
+  <circle cx="139" cy="339" r="12" fill="#516b71"/><path d="M130 342q9-19 18 0z" fill="#92aca6"/>
+  <text x="163" y="335" fill="#e4e7e3" font-family="Segoe UI,Arial" font-size="14" font-weight="600">Current island</text>
+  <text x="163" y="354" fill="#98a5a8" font-family="Segoe UI,Arial" font-size="12">Commands apply to the active session economy</text>
+  <text x="945" y="345" text-anchor="end" fill="#c8d0cc" font-family="Segoe UI,Arial" font-size="13">SESSION TARGET</text>
+  <rect x="112" y="389" width="423" height="203" rx="8" fill="#1b272c" stroke="#34434a"/>
+  <rect x="112" y="389" width="423" height="3" rx="1.5" fill="#bf8840"/>
+  <text x="136" y="425" fill="#ede8dc" font-family="Segoe UI,Arial" font-size="17" font-weight="600">Goods</text>
+  <text x="136" y="449" fill="#9da9aa" font-family="Segoe UI,Arial" font-size="12">Add goods to the current economy</text>
+  <text x="136" y="485" fill="#c6cfcc" font-family="Segoe UI,Arial" font-size="12">AMOUNT</text>
+  <rect x="136" y="496" width="250" height="42" rx="5" fill="#11191d" stroke="#536169"/>
+  <text x="153" y="522" fill="#e6e5df" font-family="Segoe UI,Arial" font-size="15">100</text>
+  <rect x="399" y="496" width="111" height="42" rx="5" fill="#b47a35"/>
+  <text x="454" y="522" text-anchor="middle" fill="#fff7e9" font-family="Segoe UI,Arial" font-size="14" font-weight="600">ADD GOODS</text>
+  <rect x="565" y="389" width="423" height="203" rx="8" fill="#1b272c" stroke="#34434a"/>
+  <rect x="565" y="389" width="423" height="3" rx="1.5" fill="#bf8840"/>
+  <text x="589" y="425" fill="#ede8dc" font-family="Segoe UI,Arial" font-size="17" font-weight="600">Coins</text>
+  <text x="589" y="449" fill="#9da9aa" font-family="Segoe UI,Arial" font-size="12">Add coins to the current economy</text>
+  <text x="589" y="485" fill="#c6cfcc" font-family="Segoe UI,Arial" font-size="12">AMOUNT</text>
+  <rect x="589" y="496" width="250" height="42" rx="5" fill="#11191d" stroke="#536169"/>
+  <text x="606" y="522" fill="#e6e5df" font-family="Segoe UI,Arial" font-size="15">100,000</text>
+  <rect x="852" y="496" width="111" height="42" rx="5" fill="#b47a35"/>
+  <text x="907" y="522" text-anchor="middle" fill="#fff7e9" font-family="Segoe UI,Arial" font-size="14" font-weight="600">ADD COINS</text>
+  <rect x="112" y="610" width="876" height="1" fill="#334148"/>
+  <text x="112" y="638" fill="#91a0a2" font-family="Segoe UI,Arial" font-size="12">F7  Toggle menu</text>
+  <text x="988" y="638" text-anchor="end" fill="#d4ad6b" font-family="Segoe UI,Arial" font-size="12">ULTIMATE MOD MENU</text>
+</svg>

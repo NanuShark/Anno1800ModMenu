@@ -1,0 +1,10 @@
+<ModOps>
+  <ModOp Type="merge" Path="//Values/FactoryBase/FactoryOutputs/Item[Amount='1']" ModOpID="ProductionAmount" Skip="1">
+    <Amount>2</Amount>
+  </ModOp>
+  <ImyaTweaks Title="Production Settings" Description="Set the base output amount for production buildings." />
+  <ImyaExpose Path="self::Amount" ModOpID="ProductionAmount" ExposeID="Goods per cycle" Description="Sets the base goods output per production cycle. This changes quantity, not cycle speed. 1 is the game default." Kind="Slider">
+    <SliderDefinition Min="1" Max="20" Stepping="1" />
+  </ImyaExpose>
+  <Include File="./production_multipliers.include.imyatweak.include.xml" />
+</ModOps>
