@@ -26,14 +26,18 @@ namespace Process {
 
 namespace DirectX12Interface {
 	ID3D12Device* Device = nullptr;
-	ID3D12DescriptorHeap* DescriptorHeapBackBuffers;
 	ID3D12DescriptorHeap* DescriptorHeapImGuiRender;
+	ID3D12DescriptorHeap* DescriptorHeapBackBuffers;
 	ID3D12GraphicsCommandList* CommandList;
 	ID3D12CommandQueue* CommandQueue;
 
-	struct _FrameContext {
+	ID3D12Fence* Fence = nullptr;
+    UINT64 submitted = 0;
+    bool disabled = false;
+    struct _FrameContext {
+        UINT64 fenceValue = 0;
 		ID3D12CommandAllocator* CommandAllocator;
-		ID3D12Resource* Resource;
+
 		D3D12_CPU_DESCRIPTOR_HANDLE DescriptorHandle;
 	};
 
@@ -41,11 +45,11 @@ namespace DirectX12Interface {
 	_FrameContext* FrameContext;
 }
 
-bool resizeWindow;
+
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 LRESULT APIENTRY WndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-	if (ShowMenu) {
+	if (ShowMenu && ((uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || (uMsg >= WM_KEYFIRST && uMsg <= WM_KEYLAST))) {
 		ImGui_ImplWin32_WndProcHandler(hwnd, uMsg, wParam, lParam);
 		if (menu.isWindowHovered) {
 			return true;
@@ -53,10 +57,6 @@ LRESULT APIENTRY WndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
 		if (menu.isItemHovered) {
 			return true;
 		}
-	}
-
-	if (uMsg == WM_SIZE) {
-		resizeWindow = true;
 	}
 
 	return CallWindowProc(Process::WndProc, hwnd, uMsg, wParam, lParam);
@@ -89,15 +89,15 @@ HRESULT APIENTRY MJPresent(IDXGISwapChain3* pSwapChain, UINT SyncInterval, UINT 
 			if (DirectX12Interface::Device->CreateDescriptorHeap(&DescriptorImGuiRender, IID_PPV_ARGS(&DirectX12Interface::DescriptorHeapImGuiRender)) != S_OK)
 				return oPresent(pSwapChain, SyncInterval, Flags);
 
-			ID3D12CommandAllocator* Allocator;
-			if (DirectX12Interface::Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&Allocator)) != S_OK)
-				return oPresent(pSwapChain, SyncInterval, Flags);
-
-			for (size_t i = 0; i < DirectX12Interface::BuffersCounts; i++) {
-				DirectX12Interface::FrameContext[i].CommandAllocator = Allocator;
-			}
-
-			if (DirectX12Interface::Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, Allocator, NULL, IID_PPV_ARGS(&DirectX12Interface::CommandList)) != S_OK ||
+			if (FAILED(DirectX12Interface::Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&DirectX12Interface::Fence))))
+                return oPresent(pSwapChain, SyncInterval, Flags);
+            for (UINT i = 0; i < Desc.BufferCount; ++i) {
+                if (FAILED(DirectX12Interface::Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    IID_PPV_ARGS(&DirectX12Interface::FrameContext[i].CommandAllocator))))
+                    return oPresent(pSwapChain, SyncInterval, Flags);
+            }
+            auto Allocator = DirectX12Interface::FrameContext[0].CommandAllocator;
+            if (DirectX12Interface::Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, Allocator, NULL, IID_PPV_ARGS(&DirectX12Interface::CommandList)) != S_OK ||
 				DirectX12Interface::CommandList->Close() != S_OK)
 				return oPresent(pSwapChain, SyncInterval, Flags);
 
@@ -107,18 +107,14 @@ HRESULT APIENTRY MJPresent(IDXGISwapChain3* pSwapChain, UINT SyncInterval, UINT 
 			DescriptorBackBuffers.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 			DescriptorBackBuffers.NodeMask = 1;
 
-			if (DirectX12Interface::Device->CreateDescriptorHeap(&DescriptorBackBuffers, IID_PPV_ARGS(&DirectX12Interface::DescriptorHeapBackBuffers)) != S_OK)
+            if (FAILED(DirectX12Interface::Device->CreateDescriptorHeap(&DescriptorBackBuffers, IID_PPV_ARGS(&DirectX12Interface::DescriptorHeapBackBuffers))))
 				return oPresent(pSwapChain, SyncInterval, Flags);
 
+			auto RTVHandle = DirectX12Interface::DescriptorHeapBackBuffers->GetCPUDescriptorHandleForHeapStart();
 			const auto RTVDescriptorSize = DirectX12Interface::Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-			D3D12_CPU_DESCRIPTOR_HANDLE RTVHandle = DirectX12Interface::DescriptorHeapBackBuffers->GetCPUDescriptorHandleForHeapStart();
 
 			for (size_t i = 0; i < DirectX12Interface::BuffersCounts; i++) {
-				ID3D12Resource* pBackBuffer = nullptr;
 				DirectX12Interface::FrameContext[i].DescriptorHandle = RTVHandle;
-				pSwapChain->GetBuffer(i, IID_PPV_ARGS(&pBackBuffer));
-				DirectX12Interface::Device->CreateRenderTargetView(pBackBuffer, nullptr, RTVHandle);
-				DirectX12Interface::FrameContext[i].Resource = pBackBuffer;
 				RTVHandle.ptr += RTVDescriptorSize;
 			}
 
@@ -127,59 +123,76 @@ HRESULT APIENTRY MJPresent(IDXGISwapChain3* pSwapChain, UINT SyncInterval, UINT 
 			ImGui_ImplDX12_CreateDeviceObjects();
 			ImGui::GetIO().ImeWindowHandle = Process::Hwnd;
 			Process::WndProc = (WNDPROC)SetWindowLongPtr(Process::Hwnd, GWLP_WNDPROC, (__int3264)(LONG_PTR)WndProc);
-		}
-		ImGui_Initialised = true;
-	}
+            ImGui_Initialised = true;
+        }
+    }
 
-	if (resizeWindow) {
-		//TODO: Release buffer Init etc...
-		resizeWindow = false;
-	}
+    using namespace DirectX12Interface;
+    if (!ImGui_Initialised || !CommandQueue || disabled)
+        return oPresent(pSwapChain, SyncInterval, Flags);
+    const UINT index = pSwapChain->GetCurrentBackBufferIndex();
+    if (index >= BuffersCounts) return oPresent(pSwapChain, SyncInterval, Flags);
+    auto& CurrentFrameContext = FrameContext[index];
+    // Skip overlay work while the GPU still owns this allocator or ImGui frame.
+    const UINT64 completed = Fence->GetCompletedValue();
+    if (completed == UINT64_MAX || completed < CurrentFrameContext.fenceValue ||
+        submitted - completed >= BuffersCounts)
+        return oPresent(pSwapChain, SyncInterval, Flags);
 
-	if (DirectX12Interface::CommandQueue == nullptr)
-		return oPresent(pSwapChain, SyncInterval, Flags);
-
-
-	if (GetAsyncKeyState(VK_F7) & 1) ShowMenu = !ShowMenu;
+    menu.Tick();
+	if (menu.TogglePressed()) ShowMenu = !ShowMenu;
 	ImGui_ImplDX12_NewFrame();
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
-	//ImGui::GetIO().MouseDrawCursor = ShowMenu; 
+	//ImGui::GetIO().MouseDrawCursor = ShowMenu;
 	if (ShowMenu == true) {
 		//ImGui::ShowDemoWindow();
-		menu.Render(NULL);
+		menu.Render(NULL, "DirectX 12");
 	}
 	ImGui::EndFrame();
 
-	DirectX12Interface::_FrameContext& CurrentFrameContext = DirectX12Interface::FrameContext[pSwapChain->GetCurrentBackBufferIndex()];
-	CurrentFrameContext.CommandAllocator->Reset();
+	ImGui::Render();
+    if (!ImGui::GetDrawData()->TotalVtxCount || FAILED(CurrentFrameContext.CommandAllocator->Reset()) ||
+        FAILED(CommandList->Reset(CurrentFrameContext.CommandAllocator, nullptr)))
+        return oPresent(pSwapChain, SyncInterval, Flags);
 
-	D3D12_RESOURCE_BARRIER Barrier;
+    ID3D12Resource* backBuffer = nullptr;
+    if (FAILED(pSwapChain->GetBuffer(index, IID_PPV_ARGS(&backBuffer)))) {
+        CommandList->Close();
+        return oPresent(pSwapChain, SyncInterval, Flags);
+    }
+    Device->CreateRenderTargetView(backBuffer, nullptr, CurrentFrameContext.DescriptorHandle);
+    D3D12_RESOURCE_BARRIER Barrier;
 	Barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-	Barrier.Transition.pResource = CurrentFrameContext.Resource;
+	Barrier.Transition.pResource = backBuffer;
 	Barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
 	Barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
 	Barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
 
-	DirectX12Interface::CommandList->Reset(CurrentFrameContext.CommandAllocator, nullptr);
+
 	DirectX12Interface::CommandList->ResourceBarrier(1, &Barrier);
 	DirectX12Interface::CommandList->OMSetRenderTargets(1, &CurrentFrameContext.DescriptorHandle, FALSE, nullptr);
 	DirectX12Interface::CommandList->SetDescriptorHeaps(1, &DirectX12Interface::DescriptorHeapImGuiRender);
 
-	ImGui::Render();
 	ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), DirectX12Interface::CommandList);
 	Barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
 	Barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
 	DirectX12Interface::CommandList->ResourceBarrier(1, &Barrier);
-	DirectX12Interface::CommandList->Close();
-	DirectX12Interface::CommandQueue->ExecuteCommandLists(1, reinterpret_cast<ID3D12CommandList* const*>(&DirectX12Interface::CommandList));
-	return oPresent(pSwapChain, SyncInterval, Flags);
+	backBuffer->Release(); // Swap chain owns the buffer until resize.
+    if (FAILED(CommandList->Close())) return oPresent(pSwapChain, SyncInterval, Flags);
+    ID3D12CommandList* lists[] = { CommandList };
+    CommandQueue->ExecuteCommandLists(1, lists);
+    CurrentFrameContext.fenceValue = ++submitted;
+    if (FAILED(CommandQueue->Signal(Fence, submitted))) disabled = true;
+    return oPresent(pSwapChain, SyncInterval, Flags);
 }
 
-void MJExecuteCommandLists(ID3D12CommandQueue* queue, UINT NumCommandLists, ID3D12CommandList* ppCommandLists) {
-	if (!DirectX12Interface::CommandQueue)
-		DirectX12Interface::CommandQueue = queue;
+void MJExecuteCommandLists(ID3D12CommandQueue* queue, UINT NumCommandLists, ID3D12CommandList* const* ppCommandLists) {
+	if (!DirectX12Interface::CommandQueue && queue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) {
+        queue->AddRef();
+        DirectX12Interface::CommandQueue = queue;
+    }
 
 	oExecuteCommandLists(queue, NumCommandLists, ppCommandLists);
 }
@@ -193,11 +206,11 @@ void APIENTRY MJDrawIndexedInstanced(ID3D12GraphicsCommandList* dCommandList, UI
 }
 
 DWORD WINAPI MainThread(LPVOID lpParameter) {
-	Log("MainThread started, waiting for F7");
-	while (!GetAsyncKeyState(VK_F7) & 1) {
+	Log("MainThread started, waiting for menu key");
+	while (!menu.TogglePressed()) {
 		Sleep(1);
 	}
-	Log("F7 detected, waiting for game window focus");
+	Log("Menu key detected, waiting for game window focus");
 	bool WindowFocus = false;
 	while (WindowFocus == false) {
 		DWORD ForegroundWindowProcessID;

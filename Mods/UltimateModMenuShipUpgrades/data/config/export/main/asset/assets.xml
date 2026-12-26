@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ModOps>
-  <!-- Personal-use GUID block. Reserve a published block before redistributing this content mod. -->
+  <!-- GUID block below 10,000,000 (7 digits) so Anno 1800's Lua TextSources binding accepts these IDs. -->
   <ModOp Type="addNextSibling" GUID="1956">
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
         <Standard>
-          <GUID>2001000001</GUID>
+          <GUID>9900001</GUID>
           <Name>UMM Propulsion I</Name>
           <IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename>
-          <InfoDescription>2001000101</InfoDescription>
+          <InfoDescription>9900101</InfoDescription>
         </Standard>
         <Text><LocaText><English><Text>UMM Propulsion I</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><Allocation>Ship</Allocation><MaxStackSize>1</MaxStackSize><Rarity>Epic</Rarity><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
         <VehicleUpgrade><ForwardSpeedUpgrade><Value>50</Value><Percental>1</Percental></ForwardSpeedUpgrade></VehicleUpgrade>
       </Values>
     </Asset>
@@ -22,10 +22,10 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000002</GUID><Name>UMM Propulsion II</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000102</InfoDescription></Standard>
+        <Standard><GUID>9900002</GUID><Name>UMM Propulsion II</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900102</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Propulsion II</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><Allocation>Ship</Allocation><MaxStackSize>1</MaxStackSize><Rarity>Epic</Rarity><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
         <VehicleUpgrade><ForwardSpeedUpgrade><Value>100</Value><Percental>1</Percental></ForwardSpeedUpgrade></VehicleUpgrade>
       </Values>
     </Asset>
@@ -34,10 +34,10 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000003</GUID><Name>UMM Propulsion III</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000103</InfoDescription></Standard>
+        <Standard><GUID>9900003</GUID><Name>UMM Propulsion III</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900103</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Propulsion III</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><Allocation>Ship</Allocation><MaxStackSize>1</MaxStackSize><Rarity>Legendary</Rarity><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
         <VehicleUpgrade><ForwardSpeedUpgrade><Value>150</Value><Percental>1</Percental></ForwardSpeedUpgrade></VehicleUpgrade>
       </Values>
     </Asset>
@@ -46,10 +46,10 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000004</GUID><Name>UMM Propulsion IV</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000104</InfoDescription></Standard>
+        <Standard><GUID>9900004</GUID><Name>UMM Propulsion IV</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900104</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Propulsion IV</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Legendary</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
         <VehicleUpgrade><ForwardSpeedUpgrade><Value>200</Value><Percental>1</Percental></ForwardSpeedUpgrade></VehicleUpgrade>
       </Values>
     </Asset>
@@ -59,11 +59,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000005</GUID><Name>UMM Reinforced Hull I</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000105</InfoDescription></Standard>
+        <Standard><GUID>9900005</GUID><Name>UMM Reinforced Hull I</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900105</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Reinforced Hull I</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Epic</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><MaxHitpointsUpgrade><Value>50</Value><Percental>1</Percental></MaxHitpointsUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><MaxHitpointsUpgrade><Value>50</Value><Percental>1</Percental></MaxHitpointsUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -71,11 +71,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000006</GUID><Name>UMM Reinforced Hull II</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000106</InfoDescription></Standard>
+        <Standard><GUID>9900006</GUID><Name>UMM Reinforced Hull II</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900106</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Reinforced Hull II</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Epic</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><MaxHitpointsUpgrade><Value>100</Value><Percental>1</Percental></MaxHitpointsUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><MaxHitpointsUpgrade><Value>100</Value><Percental>1</Percental></MaxHitpointsUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -83,11 +83,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000007</GUID><Name>UMM Reinforced Hull III</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000107</InfoDescription></Standard>
+        <Standard><GUID>9900007</GUID><Name>UMM Reinforced Hull III</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900107</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Reinforced Hull III</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Legendary</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><MaxHitpointsUpgrade><Value>150</Value><Percental>1</Percental></MaxHitpointsUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><MaxHitpointsUpgrade><Value>150</Value><Percental>1</Percental></MaxHitpointsUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -95,11 +95,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000008</GUID><Name>UMM Reinforced Hull IV</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000108</InfoDescription></Standard>
+        <Standard><GUID>9900008</GUID><Name>UMM Reinforced Hull IV</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900108</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Reinforced Hull IV</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Legendary</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><MaxHitpointsUpgrade><Value>200</Value><Percental>1</Percental></MaxHitpointsUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><MaxHitpointsUpgrade><Value>200</Value><Percental>1</Percental></MaxHitpointsUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -108,11 +108,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000009</GUID><Name>UMM Recovery System I</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000109</InfoDescription></Standard>
+        <Standard><GUID>9900009</GUID><Name>UMM Recovery System I</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900109</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Recovery System I</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Epic</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><SelfHealUpgrade><Value>50</Value><Percental>1</Percental></SelfHealUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><SelfHealUpgrade><Value>50</Value><Percental>1</Percental></SelfHealUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -120,11 +120,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000010</GUID><Name>UMM Recovery System II</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000110</InfoDescription></Standard>
+        <Standard><GUID>9900010</GUID><Name>UMM Recovery System II</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900110</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Recovery System II</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Epic</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><SelfHealUpgrade><Value>100</Value><Percental>1</Percental></SelfHealUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><SelfHealUpgrade><Value>100</Value><Percental>1</Percental></SelfHealUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -132,11 +132,11 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000011</GUID><Name>UMM Recovery System III</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000111</InfoDescription></Standard>
+        <Standard><GUID>9900011</GUID><Name>UMM Recovery System III</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900111</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Recovery System III</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Legendary</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><SelfHealUpgrade><Value>150</Value><Percental>1</Percental></SelfHealUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><SelfHealUpgrade><Value>150</Value><Percental>1</Percental></SelfHealUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
@@ -144,13 +144,13 @@
     <Asset>
       <Template>VehicleItem</Template>
       <Values>
-        <Standard><GUID>2001000012</GUID><Name>UMM Recovery System IV</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>2001000112</InfoDescription></Standard>
+        <Standard><GUID>9900012</GUID><Name>UMM Recovery System IV</Name><IconFilename>data/ui/2kimages/main/3dicons/ships/icon_ship_collier.png</IconFilename><InfoDescription>9900112</InfoDescription></Standard>
         <Text><LocaText><English><Text>UMM Recovery System IV</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText></Text>
         <Item><MaxStackSize>1</MaxStackSize><Rarity>Legendary</Rarity><Allocation>Ship</Allocation><TradePrice>0</TradePrice><TradePriceOnlineCurrency>0</TradePriceOnlineCurrency></Item>
-        <ItemEffect><EffectTargets><Item><GUID>191454</GUID></Item><Item><GUID>193982</GUID></Item><Item><GUID>102492</GUID></Item></EffectTargets></ItemEffect>
-        <VehicleUpgrade><SelfHealUpgrade><Value>200</Value><Percental>1</Percental></SelfHealUpgrade></VehicleUpgrade>
+        <ItemEffect><EffectTargets><Item><GUID>1512</GUID></Item><Item><GUID>4146</GUID></Item></EffectTargets></ItemEffect>
+        <AttackableUpgrade><SelfHealUpgrade><Value>200</Value><Percental>1</Percental></SelfHealUpgrade></AttackableUpgrade>
       </Values>
     </Asset>
   </ModOp>
+  <Include File="fleet.include.xml" />
 </ModOps>
-

@@ -3,7 +3,9 @@
 This content mod supplies the restart-applied Production and Population settings:
 
 - **Goods per cycle:** changes factory outputs whose original per-cycle amount is 1. `1` is the base amount; this setting does not shorten production cycles.
-- **+100% cycle speed:** enables a fixed set of `FactoryBase` cycle-time patches. The patch set covers animal, raw-resource, and refined-goods assets included in Production-Boosts-Updated. Shorter cycles increase throughput and can increase input consumption per unit of time. It does not dynamically multiply every building.
+- **Cycle speed** ranges from 1x to 5x for 91 supported factories, rounded to whole seconds. Keep production_speed_boost.include.xml intact as the speed reference.
+- **Input and workforce reductions** round up to at least one. Inputs cover amounts 2 to 20. Workforce reductions cover common Old and New World factory labour quantities. Coins are unchanged.
+- **Warehouse minimum** raises smaller positive capacities per warehouse. Zero disables the setting.
 - **Factory storage:** sets minimum input and output buffer amounts. Only buffers below the selected minimum are raised; larger capacities remain unchanged. `0` disables each setting. These values affect factory buffers, not warehouse capacity or ship cargo.
 
 - **Residence density:** scales supported homes' maximum resident counts from 100% to 500%. More capacity can provide more workforce as residents move in, and increases goods demand. This does not automatically balance every production chain.

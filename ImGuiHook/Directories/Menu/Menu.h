@@ -3,7 +3,9 @@
 class Menu
 {
 public:
-	void Render(bool* p_open);
+	void Tick();
+	bool TogglePressed();
+	void Render(bool* p_open, const char* renderer);
 	bool isWindowHovered;
 	bool isItemHovered;
 };

@@ -15,18 +15,18 @@
 
 #define GetCurrentDir _getcwd
 
-typedef int(__stdcall* PY_ISINITIALIZED)();
-typedef int(__stdcall* PYRUN_SIMPLESTRING)(const char* str);
-typedef int(__stdcall* PYRUN_SIMPLESTRINGFLAGS)(const char* str, DWORD* flags);
-typedef DWORD* (__stdcall* PYGILSTATE_ENSURE)();
-typedef void(__stdcall* PYGILSTATE_RELEASE)(DWORD* gstate);
+#include "CommandManager.h"
+#include "SettingsFiles.h"
+#include "Production.h"
+#include "Navigation.h"
+#include "Fleet.h"
+#include "Diagnostics.h"
+#define MENU_VERSION "v2.7.0"
+static Navigation::State navigation;
+static CommandManager commands;
 
-HMODULE hModule = GetModuleHandle("python35.dll");
-PY_ISINITIALIZED Py_IsInitialized = (PY_ISINITIALIZED)GetProcAddress(hModule, "Py_IsInitialized");
-PYGILSTATE_ENSURE PyGILState_Ensure = (PYGILSTATE_ENSURE)GetProcAddress(hModule, "PyGILState_Ensure");
-PYGILSTATE_RELEASE PyGILState_Release = (PYGILSTATE_RELEASE)GetProcAddress(hModule, "PyGILState_Release");
-PYRUN_SIMPLESTRING PyRun_SimpleString = (PYRUN_SIMPLESTRING)GetProcAddress(hModule, "PyRun_SimpleString");
-PYRUN_SIMPLESTRINGFLAGS PyRun_SimpleStringFlags = (PYRUN_SIMPLESTRINGFLAGS)GetProcAddress(hModule, "PyRun_SimpleStringFlags");
+
+
 
 using namespace ImGui;
 
@@ -37,10 +37,37 @@ ImGui::FileBrowser fileDialog;
 
 bool savefile = false;
 
-static const char* fileToEdit;
+static std::string editorStatus;
 
 std::string currentFile = "";
 static float menuOpacity = 92.0f;
+static float uiScale = 1.0f;
+static int toggleKey = 7;
+static int accent = 0;
+static std::wstring prefsPath;
+static std::string prefsStatus;
+
+bool Menu::TogglePressed()
+{
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        std::error_code ec;
+        auto folder = std::filesystem::current_path(ec);
+        if (!ec) {
+            prefsPath = (folder / L"Anno1800Menu.ini").wstring();
+            auto setting = [](const wchar_t* name, int initial, int low, int high) {
+                int value = GetPrivateProfileIntW(L"Menu", name, initial, prefsPath.c_str());
+                return value >= low && value <= high ? value : initial;
+            };
+            accent = setting(L"Accent", 0, 0, 2);
+            toggleKey = setting(L"FunctionKey", 7, 1, 12);
+            menuOpacity = float(setting(L"Opacity", 92, 45, 100));
+            uiScale = setting(L"Scale", 100, 75, 200) / 100.f;
+        }
+    }
+    return (GetAsyncKeyState(VK_F1 + toggleKey - 1) & 1) != 0;
+}
 
 struct PopulationTierSnapshot
 {
@@ -90,8 +117,8 @@ static std::string diplomacyStatus = "Select an AI-owned object, then refresh th
 
 static int productionOutputMultiplier = 1;
 static int savedProductionOutputMultiplier = 1;
-static bool productionSpeedBoostEnabled = false;
-static bool savedProductionSpeedBoostEnabled = false;
+static Production::Options productionOptions, savedProductionOptions;
+static std::string loadedSpeedXml;
 static int factoryInputStorageMinimum = 0;
 static int savedFactoryInputStorageMinimum = 0;
 static int factoryOutputStorageMinimum = 0;
@@ -382,21 +409,10 @@ static void loadProductionOutputSetting()
 	fclose(file);
 
 	const std::wstring speedPath = getProductionSpeedSettingsPath();
-	FILE* speedFile = NULL;
-	if (_wfopen_s(&speedFile, speedPath.c_str(), L"r") == 0 && speedFile != NULL)
-	{
-		while (fgetws(line, IM_ARRAYSIZE(line), speedFile) != NULL)
-		{
-			if (wcsstr(line, L"production_speed_boost.include.xml") != NULL)
-			{
-				productionSpeedBoostEnabled = true;
-				break;
-			}
-		}
-		fclose(speedFile);
-	}
-	savedProductionSpeedBoostEnabled = productionSpeedBoostEnabled;
-	const std::wstring storagePath = getProductionStorageSettingsPath();
+	loadedSpeedXml = Fleet::read(speedPath);
+    const bool validSpeed = Production::decode(loadedSpeedXml, productionOptions);
+    savedProductionOptions = productionOptions;
+    const std::wstring storagePath = getProductionStorageSettingsPath();
 	FILE* storageFile = NULL;
 	if (_wfopen_s(&storageFile, storagePath.c_str(), L"r") == 0 && storageFile != NULL)
 	{
@@ -417,7 +433,7 @@ static void loadProductionOutputSetting()
 		factoryOutputStorageMinimum = 0;
 	savedFactoryInputStorageMinimum = factoryInputStorageMinimum;
 	savedFactoryOutputStorageMinimum = factoryOutputStorageMinimum;
-	productionSettingsStatus = "Loaded production and factory storage settings.";
+	productionSettingsStatus = validSpeed ? "Loaded production settings." : "Check the production mod. Advanced settings could not be read.";
 }
 
 static bool saveProductionSettings()
@@ -441,7 +457,17 @@ static bool saveProductionSettings()
 		return false;
 	}
 
-	const std::wstring tempPath = path + L".tmp";
+	Production::Options previous;
+    if (!Production::decode(loadedSpeedXml, previous) || Fleet::read(speedPath) != loadedSpeedXml) {
+        productionSettingsStatus = "Missing or changed production settings. Check the installation and restart before saving.";
+        return false;
+    }
+    std::wstring speedXml;
+    if (!Production::generate(productionOptions, std::filesystem::path(speedPath).parent_path() / L"production_speed_boost.include.xml", speedXml)) {
+        productionSettingsStatus = "Check production values and the factory speed reference file.";
+        return false;
+    }
+    const std::wstring tempPath = path + L".tmp";
 	const std::wstring speedTempPath = speedPath + L".tmp";
 	const std::wstring storageTempPath = storagePath + L".tmp";
 	FILE* file = NULL;
@@ -477,14 +503,9 @@ static bool saveProductionSettings()
 		L"  </ModOp>\n"
 		L"</ModOps>\n",
 		productionOutputMultiplier);
-	const bool writeSucceeded = ferror(file) == 0;
-	fclose(file);
-	fwprintf(speedFile,
-		productionSpeedBoostEnabled
-			? L"<ModOps>\n  <Include File=\"production_speed_boost.include.xml\" />\n</ModOps>\n"
-			: L"<ModOps />\n");
-	const bool speedWriteSucceeded = ferror(speedFile) == 0;
-	fclose(speedFile);
+	const bool writeSucceeded = closeSettingsFile(file);
+	fputws(speedXml.c_str(), speedFile);
+    const bool speedWriteSucceeded = closeSettingsFile(speedFile);
 	fwprintf(storageFile,
 		L"<!-- FactoryInputStorageMinimum=%d -->\n"
 		L"<!-- FactoryOutputStorageMinimum=%d -->\n"
@@ -503,8 +524,7 @@ static bool saveProductionSettings()
 			L"  </ModOp>\n",
 			factoryOutputStorageMinimum, factoryOutputStorageMinimum);
 	fwprintf(storageFile, L"</ModOps>\n");
-	const bool storageWriteSucceeded = ferror(storageFile) == 0;
-	fclose(storageFile);
+	const bool storageWriteSucceeded = closeSettingsFile(storageFile);
 	if (!writeSucceeded || !speedWriteSucceeded || !storageWriteSucceeded)
 	{
 		DeleteFileW(tempPath.c_str());
@@ -513,19 +533,12 @@ static bool saveProductionSettings()
 		productionSettingsStatus = "Could not write production settings. Check permissions for the game's mods folder.";
 		return false;
 	}
-	if (!MoveFileExW(tempPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
-		|| !MoveFileExW(speedTempPath.c_str(), speedPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
-		|| !MoveFileExW(storageTempPath.c_str(), storagePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-	{
-		DeleteFileW(tempPath.c_str());
-		DeleteFileW(speedTempPath.c_str());
-		DeleteFileW(storageTempPath.c_str());
-		productionSettingsStatus = "Could not save all production settings. Check permissions for the game's mods folder.";
-		return false;
-	}
+	const std::wstring paths[] = { path, speedPath, storagePath };
+    if (!commitProductionFiles(paths, productionSettingsStatus)) return false;
 
-	savedProductionOutputMultiplier = productionOutputMultiplier;
-	savedProductionSpeedBoostEnabled = productionSpeedBoostEnabled;
+    savedProductionOutputMultiplier = productionOutputMultiplier;
+	savedProductionOptions = productionOptions;
+    loadedSpeedXml = Fleet::read(speedPath);
 	savedFactoryInputStorageMinimum = factoryInputStorageMinimum;
 	savedFactoryOutputStorageMinimum = factoryOutputStorageMinimum;
 	productionSettingsStatus = "Saved production and factory storage settings. Restart Anno 1800 to apply.";
@@ -610,8 +623,7 @@ static bool saveResidenceDensitySetting()
 			residenceDensityAssets[i].guid, maxResidents);
 	}
 	fwprintf(file, L"</ModOps>\n");
-	const bool writeSucceeded = ferror(file) == 0;
-	fclose(file);
+	const bool writeSucceeded = closeSettingsFile(file);
 	if (!writeSucceeded)
 	{
 		DeleteFileW(tempPath.c_str());
@@ -695,8 +707,7 @@ static bool saveInfluenceSetting()
 		}
 	}
 	fwprintf(file, L"</ModOps>\n");
-	const bool writeSucceeded = ferror(file) == 0;
-	fclose(file);
+	const bool writeSucceeded = closeSettingsFile(file);
 	if (!writeSucceeded)
 	{
 		DeleteFileW(tempPath.c_str());
@@ -825,8 +836,7 @@ static bool saveBuildingRangeSettings()
 	if (itemBuildingRadiusBoostEnabled)
 		writeBuildingRangePatches(file, itemBuildingRadiusPatches, IM_ARRAYSIZE(itemBuildingRadiusPatches));
 	fwprintf(file, L"</ModOps>\n");
-	const bool writeSucceeded = ferror(file) == 0;
-	fclose(file);
+	const bool writeSucceeded = closeSettingsFile(file);
 	if (!writeSucceeded)
 	{
 		DeleteFileW(tempPath.c_str());
@@ -851,20 +861,20 @@ static bool saveBuildingRangeSettings()
 	return true;
 }
 
-void fileEdit(std::string file) {
-	fileToEdit = NULL;
-	fileToEdit = (char*)file.c_str();
-	//currentFile = file;
-
-	//	static const char* fileToEdit = "test.cpp";
-		std::ifstream inFile;
-		inFile.open(fileToEdit); //open the input file
-
-		std::stringstream strStream;
-		strStream << inFile.rdbuf(); //read the file
-		std::string str = strStream.str(); //str holds the content of the file
-
-		editor.SetText(str);
+static void fileEdit(const std::string& path)
+{
+    std::ifstream input(path);
+    std::string data;
+    char chunk[8192];
+    while (input.read(chunk, sizeof chunk)) data.append(chunk, sizeof chunk);
+    if (!input.eof() || input.bad()) {
+        editorStatus = "Open failed. The previous document is unchanged.";
+        return;
+    }
+    data.append(chunk, size_t(input.gcount()));
+    editor.SetText(data);
+    currentFile = path;
+    editorStatus.clear();
 }
 
 std::string curDir(std::string file)
@@ -875,36 +885,27 @@ std::string curDir(std::string file)
 	return std::string(buffer) + "\\" + file;
 }
 
-void sendCommand(std::string cmd)
+static void sendCommand(const std::string& cmd) { commands.enqueue(cmd); }
+
+static void addCargo(const std::string& guid, int amount)
 {
-	std::ofstream outfile(curDir("script.lua"));
-	outfile << cmd + "\r\n" << std::endl;
-	outfile.close();
-
-	std::string scriptPath = curDir("script.lua");
-	std::size_t found = scriptPath.find_first_of("\\");
-	while (found != std::string::npos)
-	{
-		scriptPath[found] = '/';
-		found = scriptPath.find_first_of("\\", found + 1);
-	}
-
-	if (Py_IsInitialized != 0)
-	{
-		DWORD* gstate = PyGILState_Ensure();
-		std::string command = "console.startScript(\"" + scriptPath + "\")";
-		PyRun_SimpleStringFlags(command.c_str(), NULL);
-		PyGILState_Release(gstate);
-	}
+    sendCommand("local o=ts.Selection.Object; assert(o and o.ItemContainer, 'Select a ship with cargo space'); "
+        "o.ItemContainer.SetCheatItemInSlot(" + guid + ", " + std::to_string(amount) + ")");
 }
 
-static void readPopulationSnapshot()
+static bool autoPopulation = false, populationPending = false;
+static void readPopulationSnapshot(bool ok, const std::string& data, bool details = false)
 {
-	std::ifstream file(curDir("population_snapshot.txt"));
-	if (!file.is_open())
-		return;
-
-	std::string line;
+    populationPending = false;
+    if (!ok || data.find("TOTAL|") != 0) {
+        autoPopulation = false;
+        populationSnapshotStatus = "Refresh stopped. Showing last available data. " + data;
+        return;
+    }
+    std::istringstream file(data);
+    for (auto& tier : populationTiers) tier.hasResidents = tier.hasSatisfaction = false;
+    if (!details) hasResidenceCount = hasResidenceMaximum = hasResidenceWorkforce = hasResidenceHappiness = false;
+    std::string line;
 	while (std::getline(file, line))
 	{
 		std::stringstream row(line);
@@ -962,63 +963,119 @@ static void readPopulationSnapshot()
 	}
 }
 
-static void requestPopulationSnapshot()
+static void requestPopulationDetails()
 {
-	for (int i = 0; i < IM_ARRAYSIZE(populationTiers); ++i)
-	{
-		populationTiers[i].hasResidents = false;
-		populationTiers[i].hasSatisfaction = false;
-	}
-	hasIslandPopulationTotal = false;
-	hasResidenceCount = false;
-	hasResidenceMaximum = false;
-	hasResidenceWorkforce = false;
-	hasResidenceHappiness = false;
-	populationSnapshotStatus = "Population query sent; waiting for Anno 1800.";
-
-	std::string outputPath = curDir("population_snapshot.txt");
-	for (std::string::size_type i = 0; i < outputPath.size(); ++i)
-		if (outputPath[i] == '\\') outputPath[i] = '/';
-
-	std::string script =
-		"local f=io.open(\"" + outputPath + "\", \"w\")\n"
-		"if f then\n"
-		"  local function text(v) if v == nil then return '-' end return tostring(v) end\n"
-		"  local okTotal,total=pcall(function() return ts.Area.Current.Economy.PopulationCount end)\n"
-		"  if not okTotal then okTotal,total=pcall(function() return ts.AreaPopulation.PopulationCount end) end\n"
-		"  f:write('TOTAL|'..(okTotal and text(total) or '-')..'\\n')\n"
-		"  local tiers={{'Farmers',15000000},{'Workers',15000001},{'Artisans',15000002},{'Engineers',15000003},{'Investors',15000004},{'Jornaleros',15000005},{'Obreros',15000006},{'Explorers',112642},{'Technicians',112643}}\n"
-		"  for _,tier in ipairs(tiers) do\n"
-		"    local okCount,count=pcall(function() return ts.AreaPopulation.GetPopulationCount(tier[2]) end)\n"
-		"    local okSat,satisfaction=pcall(function() return ts.AreaPopulation.GetSatisfaction(tier[2]) end)\n"
-		"    f:write('TIER|'..tier[2]..'|'..(okCount and text(count) or '-')..'|'..(okSat and text(satisfaction) or '-')..'\\n')\n"
-		"  end\n"
-		"  local okResidence,residence=pcall(function() return ts.Selection.Object.Residence end)\n"
-		"  if okResidence and residence ~= nil then\n"
-		"    local okCount,count=pcall(function() return residence.GetResidentCount() end)\n"
-		"    local okMax,maximum=pcall(function() return residence.GetResidentMax() end)\n"
-		"    local okWorkforce,workforce=pcall(function() return residence.GetWorkforceOutput() end)\n"
-		"    local okHappiness,happiness=pcall(function() return residence.GetHappiness() end)\n"
-		"    f:write('RESIDENCE|'..(okCount and text(count) or '-')..'|'..(okMax and text(maximum) or '-')..'|'..(okWorkforce and text(workforce) or '-')..'|'..(okHappiness and text(happiness) or '-')..'\\n')\n"
-		"  else f:write('RESIDENCE|-|-|-|-\\n') end\n"
-		"  f:write('STATUS|Snapshot refreshed. N/A means the game query was unavailable.')\n"
-		"  f:close()\n"
-		"end\n";
-	{
-		std::ofstream clearFile(curDir("population_snapshot.txt"), std::ios::trunc);
-		clearFile << "STATUS|Population query sent; waiting for Anno 1800.\n";
-	}
-	sendCommand(script);
+    commands.enqueue(R"lua(
+local function number(fn)
+    local ok,v=pcall(fn)
+    if ok then return tonumber(v) end
+end
+local selected=number(function()
+    if ts.Area.CurrentSelectedArea.IsOwnedByCurrentParticipant then
+        return ts.Area.CurrentSelectedArea.Economy.PopulationCount
+    end
+end)
+local total=selected or number(function() return ts.Area.Current.Economy.PopulationCount end)
+if not total or total==0 then
+    total=number(function() return ts.AreaManager.AreaPopulation.PopulationCount end) or total
+end
+local scope=selected and 'Selected island' or 'Current island'
+local function island()
+    if selected then return ts.Area.CurrentSelectedArea end
+    return ts.Area.Current
+end
+-- Collect occupied homes only on the island used for the headline.
+local areaID=number(function() return island().ID end)
+local residents, homes = {}, 0
+local ok,group=pcall(function() return session.getObjectGroupByProperty(793) end)
+if areaID and ok and group then
+    for _,house in pairs(group) do
+        local oid=number(function() return house:getName():match('oid%s+(%d+)') end)
+        if oid and number(function() return ts.Objects.GetObject(oid).Area.ID end)==areaID then
+            local level=number(function() return ts.Objects.GetObject(oid).Residence.PopulationLevel.Guid end)
+            local n=number(function() return ts.Objects.GetObject(oid).Residence.ResidentCount end)
+            if level and n and n>=0 then
+                residents[level]=(residents[level] or 0)+n
+                homes=homes+1
+            end
+        end
+    end
+end
+local rows={'TOTAL|'..(total or '-')}
+local sum,known=0,0
+for _,id in ipairs({15000000,15000001,15000002,15000003,15000004,15000005,15000006,112642,112643}) do
+    local count=residents[id]
+    if not count and homes==0 then
+        count=number(function() return island().Economy.GetPopulationCount(id) end)
+    end
+    if homes==0 and not selected and (not count or count==0) then
+        count=number(function() return ts.AreaManager.AreaPopulation.GetPopulationCount(id) end) or count
+    end
+    local sat=count and count>0 and number(function() return island().Economy.GetSatisfaction(id) end)
+    if count then sum=sum+count known=known+1 end
+    rows[#rows+1]='TIER|'..id..'|'..(count or '-')..'|'..(sat or '-')
+end
+if (not total or total==0) and sum>0 then
+    rows[1]='TOTAL|-'
+    scope='Reported tiers only: '..sum..' residents'
+elseif not total or total==0 then
+    local global=number(function() return ts.Economy.PopulationCount end)
+    scope='Select a building on a settled island and refresh.'
+    if global and global>0 then scope='All islands: '..global..' residents. '..scope end
+end
+if homes>0 then scope=scope..' | '..homes..' homes read' end
+rows[#rows+1]='STATUS|'..scope
+return table.concat(rows,'\n')
+)lua", [](bool ok, const std::string& reply) { readPopulationSnapshot(ok, reply, true); });
 }
 
-static void readShipViewSnapshot()
+// Fetch a small result first. A failing optional property must not hide the total.
+static void requestPopulationSnapshot()
 {
-	if (!shipViewQueryPending)
-		return;
-	std::ifstream file(curDir("ship_view_snapshot.txt"));
-	if (!file.is_open())
-		return;
-	std::vector<ShipViewRow> updatedRows;
+    if (populationPending || !commands.idle()) return;
+    populationPending = true;
+    populationSnapshotStatus = "Refreshing island population...";
+    commands.enqueue(R"lua(
+local area=ts.Area.CurrentSelectedArea.IsOwnedByCurrentParticipant and 'selected' or 'current'
+local total
+if area=='selected' then total=ts.Area.CurrentSelectedArea.Economy.PopulationCount
+else total=ts.Area.Current.Economy.PopulationCount end
+local result='TOTAL|'..tostring(total or '-')
+if area=='selected' then
+    local function value(fn)
+        local ok,v=pcall(fn)
+        return ok and tonumber(v) or '-'
+    end
+    local max=value(function() return ts.Selection.Object.Residence.ResidentMax end)
+    if max~='-' and max>0 then
+        local n=value(function() return ts.Selection.Object.Residence.ResidentCount end)
+        local work=value(function() return ts.Selection.Object.Residence.WorkforceOutput end)
+        local happy=value(function() return ts.Selection.Object.Residence.GetHappiness() end)
+        result=result..'\nRESIDENCE|'..n..'|'..max..'|'..work..'|'..happy
+    end
+end
+return result..'\nSTATUS|Reading population details...'
+)lua", [](bool ok, const std::string& reply) {
+        if (!ok && reply == "Cancelled") return readPopulationSnapshot(false, reply);
+        if (ok) readPopulationSnapshot(true, reply);
+        else hasResidenceCount = hasResidenceMaximum = hasResidenceWorkforce = hasResidenceHappiness = false;
+        populationPending = true;
+        requestPopulationDetails();
+    });
+}
+
+static bool monitorFleet = false, fleetLoaded = false;
+static std::string fleetCount;
+static void readShipViewSnapshot(bool ok, const std::string& data)
+{
+    shipViewQueryPending = false;
+    if (!ok || data.find("DONE") == std::string::npos) {
+        monitorFleet = false;
+        shipViewStatus = "Refresh stopped. Showing last available data. " + data;
+        return;
+    }
+    std::istringstream file(data);
+    std::vector<ShipViewRow> updatedRows;
 	std::string updatedStatus;
 	bool complete = false;
 	std::string line;
@@ -1045,58 +1102,228 @@ static void readShipViewSnapshot()
 	if (complete)
 	{
 		shipViewRows.swap(updatedRows);
+        if (fleetCount == "Checking cargo carriers for ships...") fleetCount.clear();
+        fleetLoaded = true;
 		shipViewStatus = updatedStatus.empty() ? "Ship view refreshed." : updatedStatus;
 		shipViewQueryPending = false;
 	}
 }
 
+static const char* fleetHelpers = R"lua(
+local function read(fn)
+    local ok,v=pcall(fn)
+    if ok then return v end
+    return nil
+end
+local function oidOf(ship)
+    return tonumber(read(function() return ship:getName():match('oid%s+(%d+)') end))
+end
+local ships,seen={},{}
+local function collect(property,filter)
+    local list=read(function() return session.getObjectGroupByProperty(property) end)
+    if not list then return end
+    for _,ship in pairs(list) do
+        local id=oidOf(ship)
+        local key=id or ship
+        if not seen[key] and (not filter or (id and filter[read(function() return ts.Objects.GetObject(id).GetGUID() end)])) then
+            seen[key]=true
+            ships[#ships+1]=ship
+        end
+    end
+end
+collect(360)
+collect(364)
+local limited=#ships==0
+if limited then
+    local types={}
+    for _,id in ipairs({100438,143763,144085,100660,100437,100439,119094,100441,143706,105538,
+        100440,119093,1010062,100442,102425,100443,1537,119095,720,968,118718,15836,132404,132706,15835,132094,100853}) do
+        types[id]=true
+    end
+    collect(740,types)
+end
+local player=tonumber(read(function() return ts.Participants.GetCurrentParticipantID end))
+    or tonumber(read(function() return ts.Participants.GetGetCurrentParticipantID() end))
+)lua";
+
+static void requestShipDetails()
+{
+    shipViewQueryPending = true;
+    shipViewStatus = "Refreshing fleet...";
+    commands.enqueue(std::string(fleetHelpers) + R"lua(
+local rows={}
+local function clean(v) return (tostring(v):gsub('[|\r\n]', ' ')) end
+for _,ship in pairs(ships) do
+    local id=oidOf(ship)
+    local owner=id and tonumber(read(function() return ts.Objects.GetObject(id).GetOwner() end))
+    if (not limited and (not player or not owner)) or (player and owner==player) then
+        local guid=id and read(function() return ts.Objects.GetObject(id).GetGUID() end)
+        local name=id and read(function() return ts.Objects.GetObject(id).Nameable.GetName() end)
+        local route=id and read(function() return ts.Objects.GetObject(id).TradeRouteVehicle.RouteName end)
+        local paused=route and route~="" and read(function() return ts.Objects.GetObject(id).TradeRouteVehicle.IsPaused end)
+        if not name or name=='' then name='Ship '..(#rows+1) end
+        rows[#rows+1]='SHIP|'..(tonumber(guid) or 0)..'|'..clean(name)..'|'..clean(route or 'Unknown')..'|'..(paused and 1 or 0)
+    end
+end
+if #rows==0 then rows[#rows+1]='STATUS|No ships returned. The regional fleet count is unconfirmed.'
+elseif limited then rows[#rows+1]='STATUS|Cargo scan only. Some ship types may be missing.'
+else rows[#rows+1]='STATUS|Current session fleet refreshed.' end
+rows[#rows+1]='DONE'
+return table.concat(rows,'\n')
+)lua", readShipViewSnapshot);
+}
+
 static void requestShipViewSnapshot()
 {
-	shipViewRows.clear();
-	shipViewStatus = "Ship query sent; waiting for Anno 1800.";
-	shipViewQueryPending = true;
-	std::string outputPath = curDir("ship_view_snapshot.txt");
-	for (std::string::size_type i = 0; i < outputPath.size(); ++i)
-		if (outputPath[i] == '\\') outputPath[i] = '/';
-	{
-		std::ofstream clearFile(curDir("ship_view_snapshot.txt"), std::ios::trunc);
-		clearFile << "STATUS|Ship query sent; waiting for Anno 1800.\n";
-	}
-	std::string script =
-		"local f=io.open(\"" + outputPath + "\", \"w\")\n"
-		"if f then\n"
-		"  local function clean(v) if v==nil then return '' end return tostring(v):gsub('[|\\r\\n]', ' ') end\n"
-		"  local ships=session.getObjectGroupByProperty(360)\n"
-		"  local current=ts.Participants.GetGetCurrentParticipantID()\n"
-		"  local count=0\n"
-		"  if ships then for _,userdata in pairs(ships) do\n"
-		"    local oidText=tostring(userdata:getName()):match('oid (%d+)')\n"
-		"    local oid=tonumber(oidText)\n"
-		"    if oid then\n"
-		"      local okOwner,owner=pcall(function() return ts.Objects.GetObject(oid).GetOwner() end)\n"
-		"      if okOwner and tonumber(owner)==tonumber(current) then\n"
-		"        local okGuid,guid=pcall(function() return ts.Objects.GetObject(oid).GetGUID() end)\n"
-		"        if okGuid then\n"
-		"          local name='Ship '..tostring(guid)\n"
-		"          local okName,value=pcall(function() return ts.Objects.GetObject(oid).Nameable.GetName() end)\n"
-		"          if okName and value~=nil and clean(value)~='' then name=clean(value) end\n"
-		"          local route=''\n"
-		"          local okRoute,routeValue=pcall(function() return ts.Objects.GetObject(oid).TradeRouteVehicle.GetRouteName() end)\n"
-		"          if okRoute and routeValue~=nil then route=clean(routeValue) end\n"
-		"          local paused=0\n"
-		"          local okPaused,isPaused=pcall(function() return ts.Objects.GetObject(oid).TradeRouteVehicle.IsPaused end)\n"
-		"          if okPaused and isPaused then paused=1 end\n"
-		"          f:write('SHIP|'..tostring(guid)..'|'..name..'|'..route..'|'..paused..'\\n')\n"
-		"          count=count+1\n"
-		"        end\n"
-		"      end\n"
-		"    end\n"
-		"  end end\n"
-		"  f:write('STATUS|Listed '..count..' owned ships. Cargo contents are not exposed by the available read-only item-container interface.\\n')\n"
-		"  f:write('DONE\\n')\n"
-		"  f:close()\n"
-		"end\n";
-	sendCommand(script);
+    shipViewQueryPending = true;
+    fleetCount.clear();
+    shipViewStatus = "Counting ships...";
+    commands.enqueue(R"lua(
+local ships=session.getObjectGroupByProperty(360)
+local traders=session.getObjectGroupByProperty(364)
+if not ships and not traders then error('Open a region before counting ships') end
+local function size(group)
+    if not group then return 'N/A' end
+    local n=0
+    for _ in pairs(group) do n=n+1 end
+    return n
+end
+local a,b=size(ships),size(traders)
+if a==0 and b==0 then return 'Checking cargo carriers for ships...' end
+return 'Region: '..a..' ships, '..b..' trade vehicles'
+)lua", [](bool ok, const std::string& response) {
+        if (!ok && response == "Cancelled") return readShipViewSnapshot(false, response);
+        if (ok) fleetCount = response;
+        requestShipDetails();
+    });
+}
+
+static std::string fleetBuffStatus, equipmentStatus, expeditionStatus;
+static ULONGLONG fleetCheckAt = 0;
+static bool fleetEnableRequested = false;
+static void setFleetBuff(bool enable)
+{
+    fleetEnableRequested = enable;
+    fleetBuffStatus = "Sending fleet request...";
+    commands.enqueue(enable ? "ts.Unlock.SetUnlockNet(9900211)" : "ts.Unlock.SetUnlockNet(9900212)",
+        [](bool ok, const std::string& reply) {
+            if (!ok && reply.find("Timeout") == std::string::npos) {
+                fleetBuffStatus = reply;
+                return;
+            }
+            fleetBuffStatus = ok ? "Waiting for the fleet trigger..." : "No reply. Checking trigger state...";
+            fleetCheckAt = GetTickCount64() + 1800;
+        });
+}
+
+static void checkFleetBuff()
+{
+    fleetCheckAt = 0;
+    commands.enqueue(R"lua(
+local active=ts.Unlock.GetIsUnlocked(9900213)
+if active==true or active==1 then return 'enabled' end
+if active==false or active==0 then return 'disabled' end
+error('Fleet state unavailable')
+)lua",
+        [](bool ok, const std::string& reply) {
+            if (!ok) fleetBuffStatus = "Could not verify fleet trigger. " + reply;
+            else if (reply == (fleetEnableRequested ? "enabled" : "disabled"))
+                fleetBuffStatus = "Fleet trigger state: " + reply + ". Check ship stats.";
+            else fleetBuffStatus = "Requested state not reached. Check Ship Upgrades 0.2.1 in the mod browser.";
+        });
+}
+
+static void giveUpgrade(const std::string& guid, const char* destination, int socket)
+{
+    static std::string pendingOkMessage;
+    equipmentStatus = "Sending equipment request...";
+    std::string cmd;
+    if (std::string(destination) == "island")
+    {
+        cmd = "ts.Area.Current.Economy.SetCheatItem(" + guid + ")";
+        pendingOkMessage = "Added upgrade (GUID " + guid + ") to current island storage.";
+    }
+    else if (std::string(destination) == "cargo")
+    {
+        cmd = "ts.Selection.Object.ItemContainer.SetCheatItemInSlot(" + guid + ", 1)";
+        pendingOkMessage = "Added upgrade (GUID " + guid + ") to selected ship cargo.";
+    }
+    else
+    {
+        cmd = "ts.Selection.Object.ItemContainer.SetCheatItemInSocket(" + std::to_string(socket) + ", " + guid + ")";
+        pendingOkMessage = "Equipped upgrade (GUID " + guid + ") in socket " + std::to_string(socket) + ".";
+    }
+    commands.enqueue(cmd, [](bool ok, const std::string& reply) {
+        equipmentStatus = ok ? pendingOkMessage : reply;
+    });
+}
+
+static ULONGLONG expeditionCheckAt = 0;
+static int expeditionBefore = -1, checksLeft = 0;
+static std::string expeditionAction;
+static void expeditionRequest(const std::string& action)
+{
+    bool poll = action == "poll";
+    if (!poll) {
+        expeditionAction = action;
+        checksLeft = 0;
+        expeditionStatus = "Checking expeditions...";
+    }
+    commands.enqueue("local action='" + expeditionAction + "'\nlocal poll=" + (poll ? "true\n" : "false\n") + R"lua(
+local function target()
+    if action=='overview' then return ts.Expedition.Overview end
+    if action=='ship' then return ts.Selection.Object.Expedition end
+end
+local count=tonumber(ts.Expedition.ExpeditionCount)
+if action=='check' then return 'Expedition count: '..tostring(count or 'unavailable') end
+if poll then
+    if action~='all' then
+        local ok,returning=pcall(function() return target().ExpeditionShipReturning end)
+        if ok and returning then return 'Returning' end
+    end
+    return 'Count '..tostring(count or -1)
+end
+if action=='all' then
+    ts.Expedition.SetCheatEndExpeditions()
+else
+    local e=assert(target(),'Open the expedition overview or select its ship')
+    assert(e.Guid and e.Guid~=0,'No expedition selected')
+    assert(not target().ExpeditionShipReturning,'Ship is already returning')
+    if action=='overview' then ts.Expedition.Overview.SetCheatEndExpedition()
+    else ts.Selection.Object.Expedition.SetCheatEndExpedition() end
+end
+return 'Sent '..tostring(count or -1)
+)lua", [](bool ok, const std::string& reply) {
+        if (ok && reply.rfind("Sent ",0)==0) {
+            expeditionBefore = atoi(reply.c_str()+5);
+            checksLeft = 4;
+        } else if (ok && reply.rfind("Count ",0)==0) {
+            int after = atoi(reply.c_str()+6);
+            if (after >= 0 && after < expeditionBefore) {
+                expeditionStatus = "Expedition count fell from " + std::to_string(expeditionBefore) + " to " + std::to_string(after);
+                checksLeft = 0;
+                return;
+            }
+            if (--checksLeft <= 0) {
+                expeditionStatus = "No change detected after 8 seconds. Check for a pending event or returning ship.";
+                return;
+            }
+        } else {
+            expeditionStatus = reply == "Returning" ? "Ship is returning." : reply;
+            checksLeft = 0;
+            return;
+        }
+        expeditionStatus = "Request sent. Waiting for the game to update...";
+        expeditionCheckAt = GetTickCount64()+2000;
+    });
+}
+
+void Menu::Tick()
+{
+    commands.tick();
+    if (fleetCheckAt && commands.idle() && GetTickCount64() >= fleetCheckAt) checkFleetBuff();
+    if (checksLeft && commands.idle() && GetTickCount64() >= expeditionCheckAt)
+        expeditionRequest("poll");
 }
 
 static void readDiplomacySnapshot()
@@ -1148,7 +1375,7 @@ static void requestDiplomacySnapshot()
 		"      if okName and name~=nil then targetName=clean(name) end\n"
 		"      f:write('TARGET|'..owner..'|'..targetName..'\\n')\n"
 		"    end\n"
-		"    f:write('STATUS|Selected opponent identified. Reputation changes adjust that opponent's opinion toward you.')\n"
+		"    f:write('STATUS|Selected opponent identified. Reputation changes adjust the selected participant opinion toward you.')\n"
 		"  else f:write('STATUS|Select an AI-owned island, ship, or building first.') end\n"
 		"  f:close()\n"
 		"end\n";
@@ -1191,6 +1418,8 @@ static const ResourceOption resourceOptions[] = {
 	{ "Work Clothes", "1010237" }, { "Wool", "1010197" }
 };
 
+#include "IslandManager.h"
+
 struct ShipUpgradeOption
 {
 	const char* name;
@@ -1199,27 +1428,27 @@ struct ShipUpgradeOption
 };
 
 static const ShipUpgradeOption shipSpeedItems[] = {
-	{ "UMM Propulsion I", "2001000001", "+50% movement speed" },
-	{ "UMM Propulsion II", "2001000002", "+100% movement speed" },
-	{ "UMM Propulsion III", "2001000003", "+150% movement speed" },
-	{ "UMM Propulsion IV", "2001000004", "+200% movement speed" }
+	{ "UMM Propulsion I", "9900001", "+50% movement speed" },
+	{ "UMM Propulsion II", "9900002", "+100% movement speed" },
+	{ "UMM Propulsion III", "9900003", "+150% movement speed" },
+	{ "UMM Propulsion IV", "9900004", "+200% movement speed" }
 };
 
 static const ShipUpgradeOption shipHitpointItems[] = {
-	{ "UMM Reinforced Hull I", "2001000005", "+50% maximum hit points" },
-	{ "UMM Reinforced Hull II", "2001000006", "+100% maximum hit points" },
-	{ "UMM Reinforced Hull III", "2001000007", "+150% maximum hit points" },
-	{ "UMM Reinforced Hull IV", "2001000008", "+200% maximum hit points" }
+	{ "UMM Reinforced Hull I", "9900005", "+50% maximum hit points" },
+	{ "UMM Reinforced Hull II", "9900006", "+100% maximum hit points" },
+	{ "UMM Reinforced Hull III", "9900007", "+150% maximum hit points" },
+	{ "UMM Reinforced Hull IV", "9900008", "+200% maximum hit points" }
 };
 
 static const ShipUpgradeOption shipHealthItems[] = {
-	{ "UMM Recovery System I", "2001000009", "+50% health regeneration" },
-	{ "UMM Recovery System II", "2001000010", "+100% health regeneration" },
-	{ "UMM Recovery System III", "2001000011", "+150% health regeneration" },
-	{ "UMM Recovery System IV", "2001000012", "+200% health regeneration" }
+	{ "UMM Recovery System I", "9900009", "+50% health regeneration" },
+	{ "UMM Recovery System II", "9900010", "+100% health regeneration" },
+	{ "UMM Recovery System III", "9900011", "+150% health regeneration" },
+	{ "UMM Recovery System IV", "9900012", "+200% health regeneration" }
 };
 
-void Menu::Render(bool* p_open)
+void Menu::Render(bool* p_open, const char* renderer)
 {
 	// Render the menu
 	static bool no_titlebar = false;
@@ -1233,7 +1462,7 @@ void Menu::Render(bool* p_open)
 	static bool no_background = false;
 	static bool no_bring_to_front = false;
 	static bool unsaved_document = false;
-	static bool auto_resize = true;
+	static bool auto_resize = false;
 
 	ImGuiWindowFlags window_flags = 0;
 	if (no_titlebar)        window_flags |= ImGuiWindowFlags_NoTitleBar;
@@ -1251,22 +1480,23 @@ void Menu::Render(bool* p_open)
 
 	ImGuiStyle& style = ImGui::GetStyle();
 
+	ImGui::GetIO().FontGlobalScale = uiScale;
 	style.Alpha = menuOpacity / 100.0f;
 	style.DisabledAlpha = 0.6000000238418579f;
 	style.WindowPadding = ImVec2(8.0f, 8.0f);
 	style.WindowRounding = 4.0f;
 	style.WindowBorderSize = 1.0f;
 	style.WindowMinSize = ImVec2(32.0f, 32.0f);
-	style.WindowTitleAlign = ImVec2(1.0f, 0.5f);
+	style.WindowTitleAlign = ImVec2(0.5f, 0.5f);
 	style.WindowMenuButtonPosition = ImGuiDir_Right;
 	style.ChildRounding = 0.0f;
 	style.ChildBorderSize = 1.0f;
 	style.PopupRounding = 4.0f;
 	style.PopupBorderSize = 1.0f;
-	style.FramePadding = ImVec2(4.0f, 2.0f);
+	style.FramePadding = ImVec2(6.0f, 4.0f);
 	style.FrameRounding = 4.0f;
 	style.FrameBorderSize = 0.0f;
-	style.ItemSpacing = ImVec2(10.0f, 2.0f);
+	style.ItemSpacing = ImVec2(12.0f, 6.0f);
 	style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
 	style.CellPadding = ImVec2(4.0f, 2.0f);
 	style.IndentSpacing = 12.0f;
@@ -1338,36 +1568,126 @@ void Menu::Render(bool* p_open)
 
 	// We specify a default position/size in case there's no data in the .ini file.
 	// We only do it to make the demo applications a little more welcoming, but typically this isn't required.
-	const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
-	ImGui::SetNextWindowPos(ImVec2(main_viewport->WorkPos.x + 650, main_viewport->WorkPos.y + 20), ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize(ImVec2(600, 800), ImGuiCond_FirstUseEver);
+	const ImVec4 palette[] = { { .91f,.64f,.24f,1 }, { .34f,.75f,1,1 }, { .32f,.85f,.66f,1 } };
+    const auto highlight = palette[accent];
+    style.Colors[ImGuiCol_CheckMark] = highlight;
+    style.Colors[ImGuiCol_SliderGrab] = highlight;
+    style.Colors[ImGuiCol_SliderGrabActive] = highlight;
+    for (auto color : { ImGuiCol_TabActive, ImGuiCol_ButtonHovered, ImGuiCol_HeaderHovered, ImGuiCol_TabHovered })
+        style.Colors[color] = ImVec4(highlight.x * .55f, highlight.y * .55f, highlight.z * .55f, 1);
+    const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
+	// Migrate the old saved 260px window without overwriting later manual resizes.
+    style.Colors[ImGuiCol_TextDisabled]=ImVec4(.69f,.75f,.77f,1);
+    style.Colors[ImGuiCol_Button]=ImVec4(.19f,.30f,.34f,1);
+    style.Colors[ImGuiCol_Header]=ImVec4(highlight.x*.47f,highlight.y*.47f,highlight.z*.47f,1);
+    style.ChildRounding=6;
+    style.FramePadding=ImVec2(9,6);
+    style.CellPadding=ImVec2(6,5);
+    const float workHeight = main_viewport->WorkSize.y;
+    const float height = (std::min)(1080.f, workHeight * .88f);
+    const float width = (std::min)(1110.f, main_viewport->WorkSize.x * .96f);
+    ImGui::SetNextWindowSizeConstraints(ImVec2((std::min)(390.f, width), (std::min)(520.f, height)),
+        ImVec2(main_viewport->WorkSize.x, workHeight));
+    ImGui::SetNextWindowPos(ImVec2(main_viewport->WorkPos.x + 12, main_viewport->WorkPos.y + (workHeight-height)*.5f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_FirstUseEver);
 
-	if (!ImGui::Begin("Anno 1800 Ultimate Mod Menu", p_open, window_flags))
+    if (!ImGui::Begin("Anno 1800 Ultimate Mod Menu###UMM_Sidebar", p_open, window_flags))
 	{
 		// Early out if the window is collapsed, as an optimization.
 		ImGui::End();
 		return;
 	}
 
-		static float uiScale = 1.0f;
-		ImGui::TextColored(ImVec4(0.91f, 0.64f, 0.24f, 1.0f), "ULTIMATE MOD MENU");
-		ImGui::SameLine();
-		ImGui::TextDisabled("| Anno 1800");
-		ImGui::SameLine(ImGui::GetWindowWidth() - 280.0f);
-		ImGui::SetNextItemWidth(125.0f);
-		ImGui::SliderFloat("##menu_opacity", &menuOpacity, 45.0f, 100.0f, "Opacity %.0f%%");
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(120.0f);
-		if (ImGui::SliderFloat("##ui_scale", &uiScale, 0.75f, 2.0f, "UI %.2fx"))
-			ImGui::GetIO().FontGlobalScale = uiScale;
-		ImGui::Separator();
-
-		ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.65f);
-		ImGui::PushItemWidth(-140);
-
-		if (ImGui::BeginTabBar("##main_panels", ImGuiTabBarFlags_FittingPolicyScroll))
-		{
-		if (ImGui::BeginTabItem("Resources"))
+		navigation.init(prefsPath);
+        const auto font = ImGui::GetFontSize();
+        const float sideWidth = (std::max)(211.f,font*15.f);
+        bool compact = ImGui::GetContentRegionAvail().x < sideWidth + 530;
+        if (compact) {
+            if (ImGui::Button("Menu")) ImGui::OpenPopup("##smallnav");
+            ImGui::SetNextWindowSize(ImVec2(sideWidth+20, (std::min)(600.f, workHeight*.78f)));
+            if (ImGui::BeginPopup("##smallnav")) {
+                navigation.list(highlight,true);
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+        }
+        ImGui::TextColored(highlight,"ANNO 1800   /   " MENU_VERSION);
+        if (ImGui::GetContentRegionAvail().x > 420) ImGui::SameLine();
+        ImGui::TextDisabled("%s   |   F%d   |   %.0f FPS",renderer,toggleKey,ImGui::GetIO().Framerate);
+        ImGui::Separator();
+        const float contentHeight = (std::max)(100.f,ImGui::GetContentRegionAvail().y-ImGui::GetFrameHeightWithSpacing()-8);
+        if (!compact) {
+            ImGui::BeginChild("##sidebar",ImVec2(sideWidth,contentHeight),true);
+            navigation.list(highlight,false);
+            ImGui::EndChild();
+            ImGui::SameLine();
+        }
+        const std::string current=navigation.page;
+        auto openPanel = [&](const char* name) { return current==name; };
+        ImGui::BeginChild(("##view_"+current).c_str(),ImVec2(0,contentHeight),true,ImGuiWindowFlags_HorizontalScrollbar);
+        if (navigation.changed) {
+            navigation.changed=false;
+            ImGui::SetScrollY(0);
+            ImGui::SetScrollX(0);
+        }
+        ImGui::PushItemWidth(-160);
+        ImGui::TextColored(highlight,"%s", current.c_str());
+        if (current!="Dashboard") {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Shortcuts")) ImGui::OpenPopup("##pins");
+            if (ImGui::BeginPopup("##pins")) {
+                ImGui::TextDisabled("Pin to dashboard");
+                for (int i=0; i<IM_ARRAYSIZE(Navigation::links); ++i)
+                    if (Navigation::links[i].page==current &&
+                        ImGui::Selectable(Navigation::links[i].title,navigation.pinned[i],
+                            ImGuiSelectableFlags_DontClosePopups)) navigation.pin(i);
+                ImGui::EndPopup();
+            }
+        }
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (openPanel("Dashboard")) {
+            ImGui::TextColored(highlight,"Last readings");
+            ImGui::TextDisabled("Refresh after loading a save or switching regions.");
+            const int columns=ImGui::GetContentRegionAvail().x > font*38 ? 2 : 1;
+            if (ImGui::BeginTable("readings",columns,ImGuiTableFlags_PadOuterX)) {
+                for (int i=0;i<2;++i) {
+                    ImGui::TableNextColumn();
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.10f,.17f,.20f,1));
+                    ImGui::BeginChild(i?"##ships":"##residents",ImVec2(0, font*5+58),true);
+                    ImGui::TextDisabled("%s",i?"REGIONAL FLEET":"ISLAND POPULATION");
+                    ImGui::SetWindowFontScale(1.4f);
+                    if (!i && hasIslandPopulationTotal) ImGui::Text("%d residents",islandPopulationTotal);
+                    else if (i && !shipViewRows.empty()) ImGui::Text("%d ships listed",int(shipViewRows.size()));
+                    else ImGui::TextUnformatted("No reading");
+                    ImGui::SetWindowFontScale(1);
+                    ImGui::Spacing();
+                    ImGui::BeginDisabled(!commands.idle());
+                    if (ImGui::Button(i?"Refresh fleet":"Refresh population")) {
+                        if (i) requestShipViewSnapshot(); else requestPopulationSnapshot();
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::EndChild();
+                    ImGui::PopStyleColor();
+                }
+                ImGui::EndTable();
+            }
+            ImGui::Spacing();
+            ImGui::TextColored(highlight,"Pinned controls");
+            ImGui::Separator();
+            navigation.shortcuts(false,false);
+            ImGui::Dummy(ImVec2(0,8));
+            ImGui::TextColored(highlight,"Session");
+            ImGui::Separator();
+            ImGui::Text("Command errors   %d     Timeouts   %d", commands.failures(),commands.timeouts());
+            if (ImGui::Button("View commands")) navigation.go("Commands");
+            ImGui::SameLine();
+            if (ImGui::Button("Diagnostics")) navigation.go("Diagnostics");
+        }
+        if (openPanel("Islands")) Islands::manager.panel(commands,navigation,prefsPath,highlight);
+        else Islands::manager.maintain=false;
+        if (openPanel("Fleet")) Fleet::panel(navigation,highlight);
+        if (openPanel("Resources"))
 		{
 			static int resourceTarget = 0;
 			static int selectedResource = 0;
@@ -1375,9 +1695,10 @@ void Menu::Render(bool* p_open)
 			static ImGuiTextFilter resourceFilter;
 			const char* targets[] = { "Current Island Storage", "Selected Ship Cargo" };
 
-			ImGui::Text("Resource Manager");
+			navigation.focus("Resource Manager", false);
+            ImGui::Text("Resource Manager");
 			ImGui::TextDisabled("Choose a good, amount, and destination.");
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 
 			ImGui::SetNextItemWidth(260.0f);
 			if (ImGui::Combo("Target", &resourceTarget, targets, IM_ARRAYSIZE(targets)) &&
@@ -1388,15 +1709,36 @@ void Menu::Render(bool* p_open)
 			else
 				ImGui::TextDisabled("Select a ship first. Cargo needs an available slot.");
 
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::SetNextItemWidth(260.0f);
-			resourceFilter.Draw("Find resource", 240.0f);
+			static bool favourites[IM_ARRAYSIZE(resourceOptions)] = {};
+            static bool loadedFavourites = false, onlyFavourites = false;
+            static bool saveError = false;
+            if (!loadedFavourites) {
+                for (int i = 0; i < IM_ARRAYSIZE(resourceOptions); ++i) {
+                    std::wstring key(resourceOptions[i].guid, resourceOptions[i].guid + strlen(resourceOptions[i].guid));
+                    favourites[i] = GetPrivateProfileIntW(L"Favourites", key.c_str(), 0, prefsPath.c_str()) != 0;
+                }
+                loadedFavourites = true;
+            }
+            ImGui::Checkbox("Favourites only", &onlyFavourites);
+            ImGui::SameLine();
+            if (ImGui::Button(favourites[selectedResource] ? "Remove favourite" : "Add favourite")) {
+                const auto id = resourceOptions[selectedResource].guid;
+                std::wstring key(id, id + strlen(id));
+                bool& saved = favourites[selectedResource];
+                saveError = prefsPath.empty() || !WritePrivateProfileStringW(L"Favourites", key.c_str(), saved ? L"0" : L"1", prefsPath.c_str());
+                if (!saveError) saved = !saved;
+            }
+            if (saveError) ImGui::TextDisabled("Could not save favourite.");
+            resourceFilter.Draw("Find resource", 240.0f);
 			ImGui::SetNextItemWidth(360.0f);
 			if (ImGui::BeginCombo("Resource", resourceOptions[selectedResource].name))
 			{
 				for (int i = 0; i < IM_ARRAYSIZE(resourceOptions); ++i)
 				{
-					if (resourceTarget == 1 && resourceOptions[i].islandStorageOnly)
+					if (onlyFavourites && !favourites[i]) continue;
+                    if (resourceTarget == 1 && resourceOptions[i].islandStorageOnly)
 						continue;
 					if (!resourceFilter.PassFilter(resourceOptions[i].name))
 						continue;
@@ -1414,8 +1756,12 @@ void Menu::Render(bool* p_open)
 			ImGui::InputInt("Quantity", &resourceAmount, 1, 100);
 			if (resourceAmount < 1)
 				resourceAmount = 1;
+            for (int amount : { 10, 25, 50, 100, 250, 500 }) {
+                if (amount != 10) ImGui::SameLine();
+                if (ImGui::Button(std::to_string(amount).c_str())) resourceAmount = amount;
+            }
 
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			if (ImGui::Button(resourceTarget == 0 ? "Add to Island Storage" : "Add to Ship Cargo", ImVec2(220.0f, 38.0f)))
 			{
 				const ResourceOption& resource = resourceOptions[selectedResource];
@@ -1425,33 +1771,49 @@ void Menu::Render(bool* p_open)
 				}
 				else
 				{
-					sendCommand("ts.Selection.Object.ItemContainer.SetCheatItemInSlot(" + std::string(resource.guid) + ", " + std::to_string(resourceAmount) + ")");
+					addCargo(resource.guid, resourceAmount);
 				}
 			}
 			ImGui::SameLine();
 			ImGui::TextDisabled("Selected: %s", resourceOptions[selectedResource].name);
 			ImGui::Separator();
 			ImGui::TextDisabled("Resource list covers common Old World and New World goods. More goods can be added as GUIDs are verified.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Ships"))
+		if (openPanel("Ships"))
 		{
 			static int upgradeType = 0;
 			static int speedItemIndex = 0;
 			static int hitpointItemIndex = 0;
 			static int healthItemIndex = 0;
-			static int shipCargoSlotIndex = 0;
+
 			static int shipItemSocket = 0;
 			static const char* upgradeTypes[] = { "Movement speed", "Maximum hit points", "Health regeneration" };
-			ImGui::Text("Fleet Controls");
+			navigation.focus("Fleet Controls", false);
+            ImGui::Text("Fleet Controls");
 			ImGui::Separator();
 			if (ImGui::Checkbox("Super speed for all ships", &bES_active1))
 				sendCommand("ts.Cheat.GlobalCheats.ToggleSuperShipSpeed()");
 			ImGui::TextDisabled("Global effect: adds 100 movement speed to ships.");
+            ImGui::Dummy(ImVec2(0, 6));
+            ImGui::Separator();
+            navigation.focus("Fleet buff", false);
+            ImGui::Text("Fleet buff");
+            ImGui::TextWrapped("Enable or disable the fleet bonuses loaded when Anno started.");
+            if (ImGui::Button("Configure fleet bonuses")) navigation.go("Fleet");
+            if (Fleet::settings.restart)
+                ImGui::TextColored(highlight,"Restart to load the new settings.");
+            ImGui::TextDisabled("Requires Ship Upgrades 0.2.1");
+            ImGui::BeginDisabled(fleetCheckAt || !commands.idle());
+            if (ImGui::Button("Enable fleet buff")) setFleetBuff(true);
+            ImGui::SameLine();
+            if (ImGui::Button("Disable fleet buff")) setFleetBuff(false);
+            ImGui::EndDisabled();
+            ImGui::TextWrapped("%s", fleetBuffStatus.c_str());
 
-			ImGui::Spacing();
-			if (ImGui::CollapsingHeader("Selected Ship Survival"))
+			ImGui::Dummy(ImVec2(0, 4));
+			navigation.focus("Selected Ship Survival", true);
+            if (ImGui::CollapsingHeader("Selected Ship Survival"))
 			{
 				if (ImGui::Button("Enable invulnerability", ImVec2(190.0f, 34.0f)))
 					sendCommand("ts.Selection.Object.Attackable.SetDebugInvincible(true)");
@@ -1461,13 +1823,19 @@ void Menu::Render(bool* p_open)
 				ImGui::SameLine();
 				if (ImGui::Button("Heal selected ship to full", ImVec2(220.0f, 34.0f)))
 					sendCommand("session.getSelectedFactory():addHealPercent(100)");
-				ImGui::TextDisabled("Select a ship first. Invulnerability uses Anno's debug flag; the heal button applies a 100% heal.");
+				ImGui::TextDisabled("Select one ship before using these controls.");
 			}
 
-			ImGui::Spacing();
-			if (ImGui::CollapsingHeader("Ship Equipment Items"))
+			ImGui::Dummy(ImVec2(0, 4));
+			ImGui::Dummy(ImVec2(0, 4));
+            navigation.focus("Equipment presets", true);
+            if (ImGui::CollapsingHeader("Equipment presets"))
+                Fleet::equipment(commands,prefsPath);
+            ImGui::Spacing();
+            navigation.focus("Ship Equipment Items", true);
+            if (ImGui::CollapsingHeader("Ship Equipment Items"))
 			{
-			ImGui::TextWrapped("Select a ship first. Choose a custom upgrade, then place it into a cargo slot or directly into an item socket.");
+			ImGui::TextWrapped("Select your ship and choose an upgrade. Use an empty cargo slot or socket.");
 			ImGui::SetNextItemWidth(220.0f);
 			ImGui::Combo("Stat bonus", &upgradeType, upgradeTypes, IM_ARRAYSIZE(upgradeTypes));
 
@@ -1492,103 +1860,227 @@ void Menu::Render(bool* p_open)
 			ImGui::SameLine();
 			ImGui::TextColored(ImVec4(0.85f, 0.72f, 0.45f, 1.0f), "%s", upgradeItems[selectedUpgrade].effect);
 
+				ImGui::BeginDisabled(!commands.idle());
 				ImGui::SetNextItemWidth(180.0f);
-				ImGui::InputInt("Cargo slot index", &shipCargoSlotIndex, 1, 1);
-				if (shipCargoSlotIndex < 0)
-					shipCargoSlotIndex = 0;
-				if (ImGui::Button("Put item in cargo slot", ImVec2(220.0f, 36.0f)))
-			{
-					sendCommand("ts.Selection.Object.ItemContainer.SetCheatItemInSlot(" + std::to_string(shipCargoSlotIndex) + ", " + std::string(upgradeItems[selectedUpgrade].guid) + ")");
-			}
-			ImGui::SameLine();
-				ImGui::TextDisabled("Replaces the item in this cargo slot. Index starts at 0.");
-			ImGui::SetNextItemWidth(180.0f);
-			ImGui::InputInt("Item socket index", &shipItemSocket, 1, 1);
+				if (ImGui::Button("Add upgrade to cargo", ImVec2(220.0f, 36.0f)))
+                    giveUpgrade(upgradeItems[selectedUpgrade].guid, "cargo", 0);
+                ImGui::TextDisabled("Select a ship with space for one item.");
+                ImGui::SetNextItemWidth(180.0f);
+                ImGui::InputInt("Item socket index", &shipItemSocket, 1, 1);
 			if (shipItemSocket < 0)
 				shipItemSocket = 0;
 			if (ImGui::Button("Equip item in socket", ImVec2(220.0f, 36.0f)))
 			{
-				sendCommand("ts.Selection.Object.ItemContainer.SetCheatItemInSocket(" + std::to_string(shipItemSocket) + ", " + std::string(upgradeItems[selectedUpgrade].guid) + ")");
+				giveUpgrade(upgradeItems[selectedUpgrade].guid, "socket", shipItemSocket);
 			}
 			ImGui::TextDisabled("Replaces the selected socket item. Socket index starts at 0.");
 			if (ImGui::Button("Add item to island storage", ImVec2(220.0f, 36.0f)))
 			{
-				sendCommand("ts.Item.SetCheatItem(" + std::string(upgradeItems[selectedUpgrade].guid) + ")");
+				giveUpgrade(upgradeItems[selectedUpgrade].guid, "island", 0);
 			}
-			ImGui::TextDisabled("Fallback: retrieve it from island storage and transfer it to the ship manually.");
+			ImGui::EndDisabled();
+			ImGui::TextWrapped("Adds to the current island's storage (shown at the top of the screen).");
+            ImGui::TextWrapped("%s", equipmentStatus.c_str());
 			if (upgradeType == 1)
 				ImGui::TextDisabled("Maximum hit points increase when the item is equipped; current HP may update with the ship's new maximum.");
 			if (upgradeType == 2)
 				ImGui::TextDisabled("Health regeneration improves the ship's repair over time; it does not prevent damage.");
 
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
 			ImGui::TextDisabled("Item bonuses use the item's listed percentage; compatible equipped items can stack according to game rules.");
 			ImGui::TextDisabled("Cargo slot count and base ship stats remain ship asset settings.");
 			}
-			ImGui::Spacing();
-			ImGui::TextDisabled("Fleet buff is disabled while its unlock trigger is reworked; ship items and other controls remain available.");
-			ImGui::EndTabItem();
+			ImGui::Dummy(ImVec2(0, 4));
 		}
 
-		if (ImGui::BeginTabItem("Production"))
+		if (openPanel("Production"))
 		{
 			loadProductionOutputSetting();
-			ImGui::Text("Production Controls");
+			navigation.focus("Production Controls", false);
+            ImGui::Text("Production Controls");
 			ImGui::Separator();
-			ImGui::TextWrapped("Choose the global base output amount to load the next time Anno 1800 starts.");
-			ImGui::Spacing();
-			ImGui::Text("Output Amount Per Cycle");
+			ImGui::TextWrapped("Adjust factory output, speed, efficiency and storage.");
+			ImGui::Dummy(ImVec2(0, 4));
+			ImGui::TextDisabled("Presets change the controls. Save below to apply on restart.");
+            if (ImGui::Button("Game defaults")) {
+                productionOutputMultiplier = 1;
+                productionOptions = {};
+                factoryInputStorageMinimum = factoryOutputStorageMinimum = 0;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Double output")) {
+                productionOutputMultiplier = 2;
+                productionOptions = {};
+                factoryInputStorageMinimum = factoryOutputStorageMinimum = 0;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Revert edits")) {
+                productionOutputMultiplier = savedProductionOutputMultiplier;
+                productionOptions = savedProductionOptions;
+                factoryInputStorageMinimum = savedFactoryInputStorageMinimum;
+                factoryOutputStorageMinimum = savedFactoryOutputStorageMinimum;
+            }
+            navigation.focus("Saved production profiles", true);
+            if (ImGui::CollapsingHeader("Saved production profiles")) {
+                static int slot = 0;
+                static std::string note;
+                const char* slots[] = {"Profile 1", "Profile 2", "Profile 3"};
+                if (ImGui::Combo("Slot", &slot, slots, 3)) note.clear();
+                const auto key = std::to_wstring(slot + 1);
+                if (ImGui::Button("Store current controls")) {
+                    std::wstring data = L"v2 " + std::to_wstring(productionOutputMultiplier) + L" " +
+                        std::to_wstring(factoryInputStorageMinimum) + L" " + std::to_wstring(factoryOutputStorageMinimum) +
+                        L" " + productionOptions.encode();
+                    note = !prefsPath.empty() && WritePrivateProfileStringW(L"Production", key.c_str(), data.c_str(), prefsPath.c_str())
+                        ? "Profile stored locally." : "Could not store profile.";
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Load into controls")) {
+                    wchar_t text[128] = {};
+                    if (!prefsPath.empty()) GetPrivateProfileStringW(L"Production", key.c_str(), L"", text, 128, prefsPath.c_str());
+                    if (Production::parseProfile(text, productionOutputMultiplier, factoryInputStorageMinimum,
+                                                 factoryOutputStorageMinimum, productionOptions)) {
+                        note = "Loaded. Save production settings below to apply after restart.";
+                    } else note = "Empty or invalid profile.";
+                }
+                ImGui::TextWrapped("%s", note.c_str());
+            }
+            ImGui::Text("Output Amount Per Cycle");
 			RestartRequiredMarker("##restart_production_output");
 			ImGui::SetNextItemWidth(420.0f);
-			ImGui::SliderInt("Goods per cycle##production_output", &productionOutputMultiplier, 1, 20, "%d");
-			ImGui::TextDisabled("1 is the game default. Higher values produce that many goods per cycle; cycle speed is unchanged.");
-			ImGui::TextDisabled("Applies to factory outputs whose original amount is 1, matching the XML selector used by the supplied mod.");
+			ImGui::SliderInt("Goods per cycle##production_output", &productionOutputMultiplier, 1, 20, "%d", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::TextDisabled("Applies to outputs that normally produce one unit per cycle.");
 
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
-			ImGui::Text("Cycle Speed Boost");
-			RestartRequiredMarker("##restart_production_speed");
-			ImGui::Checkbox("Enable +100% XML speed boost##production_speed", &productionSpeedBoostEnabled);
-			ImGui::TextDisabled("Uses fixed FactoryBase cycle-time patches based on Production-Boosts-Updated for animal, raw-resource, and refined-goods assets.");
-			ImGui::TextDisabled("The boost doubles cycle throughput and increases input use. It takes effect after restarting Anno 1800.");
+			navigation.focus("Production speed", false);
+            ImGui::Text("Production speed");
+            RestartRequiredMarker("##restart_production_speed");
+            ImGui::SetNextItemWidth(260);
+            ImGui::SliderInt("Cycle speed", &productionOptions.speed, 1, 5, "%dx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextDisabled("91 supported factories. Cycle times round to whole seconds.");
 
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::Text("Factory Storage Capacity");
+            ImGui::Dummy(ImVec2(0, 6));
+            ImGui::Separator();
+            navigation.focus("Factory efficiency", false);
+            ImGui::Text("Factory efficiency");
+            RestartRequiredMarker("##restart_efficiency");
+            auto chooseCut = [](const char* label, int& cut) {
+                const char* choices[] = {"Normal", "25% less", "50% less", "75% less"};
+                int index = cut / 25;
+                ImGui::SetNextItemWidth(260);
+                if (ImGui::Combo(label, &index, choices, 4)) cut = index * 25;
+            };
+            chooseCut("Inputs per cycle", productionOptions.inputCut);
+            chooseCut("Workforce required", productionOptions.labourCut);
+            ImGui::TextDisabled("Supported quantities round up. Single units stay at one.");
+            ImGui::Dummy(ImVec2(0, 6));
+            ImGui::Separator();
+            navigation.focus("Factory Storage Capacity", false);
+            ImGui::Text("Factory and warehouse storage");
+            ImGui::SetNextItemWidth(260);
+            ImGui::SliderInt("Minimum per warehouse", &productionOptions.warehouse, 0, 2000,
+                             productionOptions.warehouse ? "%d goods" : "Off", ImGuiSliderFlags_AlwaysClamp);
 			RestartRequiredMarker("##restart_factory_storage");
 			ImGui::SetNextItemWidth(260.0f);
-			ImGui::SliderInt("Minimum factory input buffer##factory_input_storage", &factoryInputStorageMinimum, 0, 500, factoryInputStorageMinimum == 0 ? "Off" : "%d goods");
+			ImGui::SliderInt("Minimum factory input buffer##factory_input_storage", &factoryInputStorageMinimum, 0, 500, factoryInputStorageMinimum == 0 ? "Off" : "%d goods", ImGuiSliderFlags_AlwaysClamp);
 			ImGui::SetNextItemWidth(260.0f);
-			ImGui::SliderInt("Minimum factory output buffer##factory_output_storage", &factoryOutputStorageMinimum, 0, 1000, factoryOutputStorageMinimum == 0 ? "Off" : "%d goods");
-			ImGui::TextDisabled("Only factory buffers below the selected amount are raised. Existing larger buffers stay unchanged. 0 turns each setting off.");
-			ImGui::TextDisabled("These XML settings apply after restarting Anno 1800. They affect factory buffers, not warehouse capacity or ship cargo.");
+			ImGui::SliderInt("Minimum factory output buffer##factory_output_storage", &factoryOutputStorageMinimum, 0, 1000, factoryOutputStorageMinimum == 0 ? "Off" : "%d goods", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::TextDisabled("Larger capacities stay unchanged. Set a minimum to zero to disable it.");
 
-			const bool productionSettingsDirty = productionOutputMultiplier != savedProductionOutputMultiplier
-				|| productionSpeedBoostEnabled != savedProductionSpeedBoostEnabled
+			navigation.focus("Production planner", true);
+            if (ImGui::CollapsingHeader("Production planner")) {
+                static int factories = 1, seconds = 60, inputs = 1, supply = 10;
+                if (ImGui::BeginTable("plannerInputs", ImGui::GetContentRegionAvail().x > 460 ? 2 : 1)) {
+                    auto field = [](const char* label, int& value, int low, int high) {
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(label);
+                        ImGui::SetNextItemWidth(-1);
+                        ImGui::PushID(label);
+                        ImGui::SliderInt("##value", &value, low, high, "%d", ImGuiSliderFlags_AlwaysClamp);
+                        ImGui::PopID();
+                    };
+                    field("Factories", factories, 1, 100);
+                    field("Cycle (seconds)", seconds, 1, 600);
+                    field("Inputs per cycle", inputs, 0, 20);
+                    field("Supply per minute", supply, 0, 2000);
+                    ImGui::EndTable();
+                }
+                auto plan = Planning::estimate(factories, seconds, productionOutputMultiplier,
+                    productionOptions.speed, inputs, supply, productionOptions.inputCut);
+                ImGui::Text("Effective cycle    %d seconds", Planning::cycleSeconds(seconds, productionOptions.speed));
+                ImGui::TextWrapped("Per minute    Demand %.2f    Output %.2f", plan.demand, plan.output);
+                if (plan.shortfall > 0)
+                    ImGui::TextColored(ImVec4(1,.55f,.35f,1), "Short by %.2f inputs per minute", plan.shortfall);
+                else ImGui::TextColored(highlight, "Supply covers input demand");
+            }
+            const bool productionSettingsDirty = productionOutputMultiplier != savedProductionOutputMultiplier
+				|| productionOptions != savedProductionOptions
 				|| factoryInputStorageMinimum != savedFactoryInputStorageMinimum
 				|| factoryOutputStorageMinimum != savedFactoryOutputStorageMinimum;
 			if (ImGui::Button("Save production settings for next launch", ImVec2(300.0f, 36.0f)))
 				saveProductionSettings();
 			if (productionSettingsDirty)
 				ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.25f, 1.0f), "Unsaved change: save it, then restart Anno 1800 to apply.");
-			else
-				ImGui::TextDisabled("%s", productionSettingsStatus.c_str());
+			ImGui::TextWrapped("%s", productionSettingsStatus.c_str());
 
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
-			ImGui::Text("Selected Building Pause");
+			navigation.focus("Selected Building Pause", false);
+            ImGui::Text("Selected Building Pause");
 			if (ImGui::Button("Toggle production pause", ImVec2(220.0f, 36.0f)))
 				sendCommand("if ts.Selection.Object ~= nil and ts.Selection.Object.Pausable ~= nil then ts.Selection.Object.Pausable.TogglePause() end");
 			ImGui::TextDisabled("Toggles pause for the currently selected pausable object. Check the building in-game to confirm its new state.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Population"))
+		if (openPanel("Population"))
 		{
 			loadResidenceDensitySetting();
-			readPopulationSnapshot();
-			ImGui::Text("Population Density & Workforce");
+
+            static ULONGLONG nextRefresh = 0;
+            ImGui::Checkbox("Refresh every 10 seconds while visible", &autoPopulation);
+            if (autoPopulation && GetTickCount64() >= nextRefresh && commands.idle()) {
+                nextRefresh = GetTickCount64() + 10000;
+                requestPopulationSnapshot();
+            }
+
+			navigation.focus("Workforce planner", true);
+            if (ImGui::CollapsingHeader("Workforce planner")) {
+                static int available[IM_ARRAYSIZE(populationTiers)] = {};
+                static int needed[IM_ARRAYSIZE(populationTiers)] = {};
+                static bool shortages = false;
+                ImGui::TextWrapped("Enter workforce from the island statistics. Entries last for this session and do not follow island changes.");
+                ImGui::Checkbox("Show shortages only", &shortages);
+                ImGui::SameLine();
+                if (ImGui::Button("Clear estimates")) {
+                    for (auto& n : available) n = 0;
+                    for (auto& n : needed) n = 0;
+                    shortages = false;
+                }
+                if (ImGui::BeginTable("workforce", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                    for (auto label : {"Tier", "Available", "Required", "Balance"}) ImGui::TableSetupColumn(label);
+                    ImGui::TableHeadersRow();
+                    for (int i = 0; i < IM_ARRAYSIZE(populationTiers); ++i) {
+                        if (shortages && available[i] >= needed[i]) continue;
+                        ImGui::PushID(i);
+                        ImGui::TableNextColumn(); ImGui::TextUnformatted(populationTiers[i].name);
+                        ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
+                        ImGui::InputInt("##available", &available[i], 0, 0);
+                        ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
+                        ImGui::InputInt("##required", &needed[i], 0, 0);
+                        available[i] = (std::max)(0, available[i]);
+                        needed[i] = (std::max)(0, needed[i]);
+                        int balance = available[i] - needed[i];
+                        ImGui::TableNextColumn();
+                        ImGui::TextColored(balance < 0 ? ImVec4(1,.55f,.35f,1) : highlight, "%+d", balance);
+                        ImGui::PopID();
+                    }
+                    ImGui::EndTable();
+                }
+            }
+            navigation.focus("Population Density & Workforce", false);
+            ImGui::Text("Population Density & Workforce");
 			RestartRequiredMarker("##restart_residence_density");
 			ImGui::Separator();
 			ImGui::TextWrapped("Scale the maximum residents in supported homes. More residents provide more workforce and also increase goods demand.");
@@ -1603,18 +2095,35 @@ void Menu::Render(bool* p_open)
 				ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.25f, 1.0f), "Unsaved change: save it, then restart Anno 1800 to apply.");
 			else
 				ImGui::TextDisabled("%s", residenceDensitySettingsStatus.c_str());
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
-			ImGui::Text("Island Population Overview");
-			ImGui::TextWrapped("Refresh to read resident counts and need satisfaction for the current island. Select a residence first to include its capacity, workforce output, and happiness.");
-			if (ImGui::Button("Refresh population snapshot", ImVec2(230.0f, 36.0f)))
-				requestPopulationSnapshot();
+			navigation.focus("Island Population Overview", false);
+            ImGui::Text("Island Population Overview");
+			ImGui::TextWrapped("Select a residence on your island, then refresh to see population and household details.");
+			ImGui::BeginDisabled(populationPending || !commands.idle());
+            if (ImGui::Button("Refresh population snapshot", ImVec2(230.0f, 36.0f))) {
+                nextRefresh = GetTickCount64() + 10000;
+                requestPopulationSnapshot();
+            }
+            ImGui::EndDisabled();
 			ImGui::SameLine();
 			if (hasIslandPopulationTotal)
 				ImGui::Text("Island population: %d", islandPopulationTotal);
 			else
 				ImGui::TextDisabled("Island population: N/A");
-			if (ImGui::BeginTable("population_tiers", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame))
+			if (!populationPending && hasIslandPopulationTotal) {
+                long long sum = 0;
+                int known = 0;
+                for (const auto& tier : populationTiers) if (tier.hasResidents) {
+                    sum += tier.residents;
+                    ++known;
+                }
+                if (!known) ImGui::TextDisabled("Tier breakdown unavailable. Total has not been cross-checked.");
+                else if (sum == islandPopulationTotal)
+                    ImGui::TextColored(highlight, "Reported tiers add up to %d residents.", islandPopulationTotal);
+                else ImGui::TextWrapped("Reported tiers total %lld. Island total is %d. Some tiers may be missing or inconsistent.", sum, islandPopulationTotal);
+            }
+            if (ImGui::BeginTable("population_tiers", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame))
 			{
 				ImGui::TableSetupColumn("Resident tier");
 				ImGui::TableSetupColumn("Residents");
@@ -1631,25 +2140,33 @@ void Menu::Render(bool* p_open)
 				}
 				ImGui::EndTable();
 			}
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
 			ImGui::Text("Selected Residence");
 			if (hasResidenceCount || hasResidenceMaximum || hasResidenceWorkforce || hasResidenceHappiness)
 			{
-				ImGui::Text("Residents: %s%d / %s%d", hasResidenceCount ? "" : "N/A ", selectedResidenceCount, hasResidenceMaximum ? "" : "N/A ", selectedResidenceMaximum);
-				ImGui::Text("Workforce output: %s%.1f   |   Happiness: %s%.1f", hasResidenceWorkforce ? "" : "N/A ", selectedResidenceWorkforce, hasResidenceHappiness ? "" : "N/A ", selectedResidenceHappiness);
+				auto metric = [](const char* name, bool present, double value, const char* format) {
+                    ImGui::TextUnformatted(name);
+                    ImGui::SameLine();
+                    if (present) ImGui::Text(format, value);
+                    else ImGui::TextDisabled("N/A");
+                };
+                metric("Residents", hasResidenceCount, selectedResidenceCount, "%.0f");
+                metric("Capacity", hasResidenceMaximum, selectedResidenceMaximum, "%.0f");
+                metric("Workforce", hasResidenceWorkforce, selectedResidenceWorkforce, "%.1f");
+                metric("Happiness", hasResidenceHappiness, selectedResidenceHappiness, "%.1f");
 			}
 			else
 				ImGui::TextDisabled("Select a residence and refresh to read its details.");
-			ImGui::TextDisabled("%s", populationSnapshotStatus.c_str());
+			ImGui::TextWrapped("%s", populationSnapshotStatus.c_str());
 			ImGui::TextDisabled("N/A means that value was not returned by the current game API query. Refresh after changing islands.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("World"))
+		if (openPanel("World"))
 		{
 			loadInfluenceSetting();
-			ImGui::Text("Influence Management");
+			navigation.focus("Influence Management", false);
+            ImGui::Text("Influence Management");
 			RestartRequiredMarker("##restart_influence");
 			ImGui::Separator();
 			ImGui::TextWrapped("Set the influence generated by supported residences. The game adds it through its normal influence system; this does not set the current balance directly.");
@@ -1663,31 +2180,31 @@ void Menu::Render(bool* p_open)
 				ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.25f, 1.0f), "Unsaved change: save it, then restart Anno 1800 to apply.");
 			else
 				ImGui::TextDisabled("%s", influenceSettingsStatus.c_str());
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
 			ImGui::TextDisabled("Influence is generated by supported base-game, regional, Hacienda, and High Life residences. Other mods that edit the same residence influence values may conflict.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Buildings"))
+		if (openPanel("Buildings"))
 		{
 			loadBuildingRangeSettings();
-			ImGui::Text("Building Controls");
+			navigation.focus("Building Controls", false);
+            ImGui::Text("Building Controls");
 			ImGui::Separator();
 			ImGui::TextWrapped("Coverage settings change global service ranges through XML and apply after restarting Anno 1800.");
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Text("Coverage & Services");
 			ImGui::Separator();
 			ImGui::Text("Marketplace coverage");
 			RestartRequiredMarker("##restart_market_range");
 			ImGui::Checkbox("Double Marketplace, Bazaar, and Canteen range##marketplace_range", &marketplaceRangeBoostEnabled);
 			ImGui::TextDisabled("Doubles both the full-satisfaction and no-satisfaction distances for supported Market buildings.");
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Text("Electricity coverage");
 			RestartRequiredMarker("##restart_electricity_range");
 			ImGui::Checkbox("Double power plant network radius##electricity_range", &electricityRangeBoostEnabled);
 			ImGui::TextDisabled("Applies to supported oil, gas, fuel, colony, and dam power plants.");
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Text("Emergency services");
 			RestartRequiredMarker("##restart_emergency_ranges");
 			ImGui::Checkbox("Double fire station coverage##fire_range", &fireRangeBoostEnabled);
@@ -1695,15 +2212,15 @@ void Menu::Render(bool* p_open)
 			ImGui::Checkbox("Double police coverage##police_range", &policeRangeBoostEnabled);
 			ImGui::Checkbox("Double hospital coverage##hospital_range", &hospitalRangeBoostEnabled);
 			ImGui::TextDisabled("Includes supported Old World, New World, and Enbesa institutions; incident protection and service coverage both increase where defined.");
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Text("Education");
 			RestartRequiredMarker("##restart_education_range");
 			ImGui::Checkbox("Double school, university, and Samba School range##education_range", &educationRangeBoostEnabled);
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Text("Other resident services");
 			RestartRequiredMarker("##restart_resident_services_range");
 			ImGui::Checkbox("Double pub, church, cabaret, and regional service ranges##resident_services_range", &residentServicesRangeBoostEnabled);
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Text("Item building influence radius");
 			RestartRequiredMarker("##restart_item_building_radius");
 			ImGui::Checkbox("Double Trade Union, Town Hall, Harbourmaster's Office, and Docklands Main Wharf item radius##item_building_radius", &itemBuildingRadiusBoostEnabled);
@@ -1722,100 +2239,160 @@ void Menu::Render(bool* p_open)
 				ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.25f, 1.0f), "Unsaved change: save it, then restart Anno 1800 to apply.");
 			else
 				ImGui::TextDisabled("%s", buildingRangeSettingsStatus.c_str());
-			ImGui::Spacing();
+			ImGui::Dummy(ImVec2(0, 4));
 			ImGui::Separator();
 			ImGui::TextDisabled("More service ranges can be added after their asset fields are confirmed.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Trade"))
+		if (openPanel("Trade"))
 		{
-			ImGui::Text("Ship View");
+			navigation.focus("Ship View", false);
+            ImGui::Text("Ship View");
 			ImGui::Separator();
 			ImGui::TextWrapped("Your ships and their current trade route assignments. Select Refresh after loading a save or changing routes.");
-			if (ImGui::Button("Refresh ship view", ImVec2(180.0f, 32.0f)))
-				requestShipViewSnapshot();
-			if (shipViewQueryPending)
-				readShipViewSnapshot();
-			ImGui::TextDisabled("%s", shipViewStatus.c_str());
-			ImGui::Spacing();
-			const bool showShipViewContents = ImGui::BeginChild("TradeShipView", ImVec2(0.0f, 330.0f), true);
+
+            static int interval = 30;
+            static ULONGLONG lastQuery = 0;
+            ImGui::Checkbox("Refresh fleet while Trade is open", &monitorFleet);
+            if (monitorFleet) ImGui::SliderInt("Interval", &interval, 10, 120, "%d seconds", ImGuiSliderFlags_AlwaysClamp);
+            const auto now = GetTickCount64();
+            ImGui::BeginDisabled(shipViewQueryPending || !commands.idle());
+            bool refreshFleet = ImGui::Button("Refresh ship view", ImVec2(180.0f, 32.0f));
+            ImGui::EndDisabled();
+            if (refreshFleet || (monitorFleet && !shipViewQueryPending && commands.idle() &&
+                (!lastQuery || now - lastQuery >= ULONGLONG(interval) * 1000))) {
+                lastQuery = now;
+                requestShipViewSnapshot();
+            }
+            ImGui::TextWrapped("%s", fleetCount.c_str());
+            ImGui::TextWrapped("%s", shipViewStatus.c_str());
+			ImGui::Dummy(ImVec2(0, 4));
+			static ImGuiTextFilter fleetFilter;
+            static int routeFilter = 0;
+            int idle = 0, paused = 0;
+            for (const auto& ship : shipViewRows) {
+                if (ship.route.empty()) ++idle;
+                else if (ship.paused) ++paused;
+            }
+            if (!fleetLoaded || shipViewRows.empty()) ImGui::TextDisabled("Ship count unavailable");
+            else ImGui::Text("%d listed   |   %d unassigned   |   %d on paused routes", int(shipViewRows.size()), idle, paused);
+            fleetFilter.Draw("Ship or route", 240);
+            const char* filters[] = {"All ships", "Unassigned", "Active routes", "Paused routes"};
+            ImGui::Combo("Route filter", &routeFilter, filters, 4);
+            int matches = 0;
+            const bool showShipViewContents = ImGui::BeginChild("TradeShipView", ImVec2(0.0f, 330.0f), true);
 			if (showShipViewContents)
 			{
 				ImGui::Text("Ship"); ImGui::SameLine(250.0f); ImGui::Text("GUID"); ImGui::SameLine(340.0f); ImGui::Text("Trade route / state");
 				ImGui::Separator();
 				for (const ShipViewRow& ship : shipViewRows)
 				{
-					ImGui::TextUnformatted(ship.name.c_str());
-					ImGui::SameLine(250.0f); ImGui::Text("%d", ship.guid);
+					const int state = ship.route == "Unknown" ? 4 : ship.route.empty() ? 1 : ship.paused ? 3 : 2;
+                    if (routeFilter && routeFilter != state) continue;
+                    if (!fleetFilter.PassFilter((ship.name + " " + ship.route).c_str())) continue;
+                    ++matches;
+                    ImGui::TextUnformatted(ship.name.c_str());
+					ImGui::SameLine(250.0f); if (ship.guid) ImGui::Text("%d", ship.guid); else ImGui::TextDisabled("-");
 					ImGui::SameLine(340.0f);
 					if (ship.route.empty()) ImGui::TextDisabled("No route assigned");
 					else ImGui::Text("%s%s", ship.route.c_str(), ship.paused ? " (paused)" : "");
 				}
-				if (shipViewRows.empty())
+				if (!matches && !shipViewRows.empty()) ImGui::TextDisabled("No matching ships.");
+                if (!fleetLoaded)
 					ImGui::TextDisabled("No ship snapshot yet. Refresh to query the current session.");
 			}
 			ImGui::EndChild();
 			ImGui::TextDisabled("Cargo contents and route editing will follow once their game interfaces are verified.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Diplomacy"))
+		if (openPanel("Diplomacy"))
 		{
-			ImGui::Text("Diplomacy");
+			navigation.focus("Diplomacy", false);
+            ImGui::Text("Diplomacy");
 			ImGui::Separator();
 			ImGui::TextWrapped("Select an AI-owned island, ship, or building in the game, then refresh to target that opponent.");
-			if (ImGui::Button("Refresh selected opponent", ImVec2(210.0f, 32.0f)))
-				requestDiplomacySnapshot();
-			readDiplomacySnapshot();
-			ImGui::Text("Target: %s", diplomacyTargetName.c_str());
-			if (diplomacyTargetId >= 0) ImGui::Text("Participant ID: %d", diplomacyTargetId);
-			ImGui::TextDisabled("%s", diplomacyStatus.c_str());
-			ImGui::Spacing();
-			if (ImGui::Button("+10 opinion toward us", ImVec2(190.0f, 34.0f)))
-			{
-				if (diplomacyTargetId >= 0)
-					sendCommand("ts.Participants.SetChangeParticipantReputationTo(" + std::to_string(diplomacyTargetId) + ", ts.Participants.GetGetCurrentParticipantID(), 10)");
-			}
-			ImGui::SameLine();
-			if (ImGui::Button("-10 opinion toward us", ImVec2(190.0f, 34.0f)))
-			{
-				if (diplomacyTargetId >= 0)
-					sendCommand("ts.Participants.SetChangeParticipantReputationTo(" + std::to_string(diplomacyTargetId) + ", ts.Participants.GetGetCurrentParticipantID(), -10)");
-			}
-			ImGui::TextDisabled("Actions use the opponent captured by the last refresh. Multiplayer behavior is not verified.");
-			ImGui::EndTabItem();
+			static ULONGLONG requested = 0;
+            static int adjustment = 10;
+            static std::string lastRequest;
+            ImGui::BeginDisabled(!commands.idle());
+            if (ImGui::Button("Refresh selected opponent", ImVec2(210.0f, 32.0f))) {
+                requested = GetTickCount64();
+                requestDiplomacySnapshot();
+            }
+            ImGui::EndDisabled();
+            if (requested && diplomacyTargetId < 0) readDiplomacySnapshot();
+            if (requested && GetTickCount64() - requested > 30000) {
+                requested = 0;
+                diplomacyTargetId = -1;
+                diplomacyStatus = "Selection expired. Refresh before sending.";
+            }
+            if (diplomacyTargetId >= 0)
+                ImGui::Text("Target: %s  (ID %d)", diplomacyTargetName.c_str(), diplomacyTargetId);
+            ImGui::TextWrapped("%s", diplomacyStatus.c_str());
+            ImGui::BeginDisabled(diplomacyTargetId < 0 || !commands.idle());
+            for (int amount : {10, -10}) {
+                if (amount < 0) ImGui::SameLine();
+                if (ImGui::Button(amount > 0 ? "+10 opinion" : "-10 opinion")) {
+                    adjustment = amount;
+                    ImGui::OpenPopup("Confirm opinion request");
+                }
+            }
+            ImGui::EndDisabled();
+            if (ImGui::BeginPopupModal("Confirm opinion request", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                if (diplomacyTargetId < 0) ImGui::CloseCurrentPopup();
+                else {
+                    ImGui::Text("%s (ID %d)    Opinion %+d", diplomacyTargetName.c_str(), diplomacyTargetId, adjustment);
+                    if (ImGui::Button("Send request")) {
+                        sendCommand("ts.Participants.SetChangeParticipantReputationTo(" + std::to_string(diplomacyTargetId)
+                            + ", ts.Participants.GetGetCurrentParticipantID(), " + std::to_string(adjustment) + ")");
+                        lastRequest = diplomacyTargetName + "  " + (adjustment > 0 ? "+10" : "-10");
+                        requested = 0;
+                        diplomacyTargetId = -1;
+                        diplomacyStatus = "Refresh to select a target again.";
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+            if (!lastRequest.empty()) ImGui::Text("Last requested: %s", lastRequest.c_str());
+            ImGui::TextDisabled("Actions use the opponent captured by the last refresh. Multiplayer behavior is not verified.");
 		}
 
-		if (ImGui::BeginTabItem("Expeditions"))
+		if (openPanel("Expeditions"))
 		{
-			ImGui::Text("Expeditions");
+			navigation.focus("Expeditions", false);
+            ImGui::Text("Expeditions");
 			ImGui::Separator();
-			ImGui::TextWrapped("Use the global command for all active expeditions, or select an expedition ship and finish only its expedition.");
-			if (ImGui::Button("Complete all active expeditions", ImVec2(260.0f, 36.0f)))
-				sendCommand("ts.Expedition.SetCheatEndExpeditions()");
-			if (ImGui::Button("Complete expedition on selected ship", ImVec2(280.0f, 36.0f)))
-				sendCommand("local o=ts.Selection.Object; if o~=nil and o.Expedition~=nil then o.Expedition.SetCheatEndExpedition() end");
-			ImGui::TextDisabled("The selected-ship action requires selecting a ship currently on an expedition.");
-			ImGui::EndTabItem();
+			ImGui::TextWrapped("Open the expedition in the game overview, then use the first button.");
+            ImGui::BeginDisabled(checksLeft || !commands.idle());
+            if (ImGui::Button("Complete expedition in overview")) expeditionRequest("overview");
+            if (ImGui::Button("Complete expedition on selected ship")) expeditionRequest("ship");
+            if (ImGui::Button("Complete all active expeditions")) expeditionRequest("all");
+            if (ImGui::Button("Refresh expedition count")) expeditionRequest("check");
+            ImGui::EndDisabled();
+            ImGui::TextWrapped("%s", expeditionStatus.c_str());
 		}
 
-		if (ImGui::BeginTabItem("Research"))
+		if (openPanel("Research"))
 		{
-			ImGui::Text("Research");
+			navigation.focus("Research", false);
+            ImGui::Text("Research");
 			ImGui::Separator();
 			ImGui::TextWrapped("Finish the research project currently in progress.");
 			if (ImGui::Button("Complete current research", ImVec2(230.0f, 36.0f)))
 				sendCommand("ts.Research.SetSkipCraftingTimeCheat()");
 			ImGui::TextDisabled("This uses the same game cheat command as the Research completion control in Cheats.");
-			ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Cheats"))
+		if (openPanel("Cheats"))
 		{
-		if (ImGui::CollapsingHeader("CHEATS", 32))
+		if (!navigation.target.empty()) ImGui::SetNextItemOpen(true);
+        if (ImGui::CollapsingHeader("CHEATS", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			if (ImGui::TreeNode("Common"))
+			navigation.focus("Common", true);
+            if (ImGui::TreeNode("Common"))
 			{
 				if (ImGui::Checkbox("Ignore fertility requirements##cheat_fertilities", &bES_active0))
 					sendCommand("ts.Cheat.GlobalCheats.ToggleIgnoreFertilities()");
@@ -1844,25 +2421,20 @@ void Menu::Render(bool* p_open)
 
 				ImGui::TreePop();
 			}
-			if (ImGui::TreeNode("Items"))
+			navigation.focus("Items", true);
+            if (ImGui::TreeNode("Items"))
 			{
 				static int i0 = 100000;
 				if (ImGui::Button("Add##1")) { sendCommand("ts.Area.Current.Economy.AddAmount(1010017, " + std::to_string(i0) + ")"); }
 				ImGui::SameLine(90);
-				ImGui::PushItemWidth(125);
+				ImGui::SetNextItemWidth(125);
 				ImGui::InputInt(" coins to current economy##inputi0", &i0);
-
-				static int i1 = 100;
-				if (ImGui::Button("Add##2")) { sendCommand("ts.Area.Current.Economy.AddAmount(" + std::to_string(i1) + ")"); }
-				ImGui::SameLine(90);
-				ImGui::PushItemWidth(125);
-				ImGui::InputInt(" goods to current economy##inputi1", &i1);
 
 				static int i2 = 0;
 				static bool i2_scroll = false;
 				if (ImGui::Button("Add##3")) { std::string guid = (guids[i2]); sendCommand("ts.Selection.Object.ItemContainer.SetEquipSlot(0, -1)\r\nts.Selection.Object.ItemContainer.SetClearSlot(0)\r\nts.Selection.Object.ItemContainer.SetCheatItemInSlot(" + guid + ", 1)"); }
 				ImGui::SameLine(90);
-				ImGui::PushItemWidth(125);
+				ImGui::SetNextItemWidth(125);
 				if (ImGui::BeginCombo(" (GUID) to current selected ship##inputi2", items[i2])) {
 					// Scroll to selected item on popup open or after keyboard navigation.
 					// Proportional scroll based on GetScrollMaxY() avoids coordinate-system
@@ -1930,7 +2502,8 @@ void Menu::Render(bool* p_open)
 
 				ImGui::TreePop();
 			}
-			if (ImGui::TreeNode("Discovery"))
+			navigation.focus("Discovery", true);
+            if (ImGui::TreeNode("Discovery"))
 			{
 				if (ImGui::Button("Set##9")) { sendCommand("TextSources.TextSourceRoots.Discovery.ShowAll()"); }
 				ImGui::SameLine(90);
@@ -1942,7 +2515,8 @@ void Menu::Render(bool* p_open)
 
 				ImGui::TreePop();
 			}
-			if (ImGui::TreeNode("Completion"))
+			navigation.focus("Completion", true);
+            if (ImGui::TreeNode("Completion"))
 			{
 				ImGui::TextWrapped("These actions use the game's cheat commands. Select the relevant shipyard or monument before using its button.");
 				if (ImGui::Button("Complete ship in selected shipyard##complete_ship", ImVec2(300.0f, 30.0f)))
@@ -1950,13 +2524,12 @@ void Menu::Render(bool* p_open)
 				if (ImGui::Button("Advance selected monument phase##complete_monument", ImVec2(300.0f, 30.0f)))
 					sendCommand("if ts.Selection.Object ~= nil and ts.Selection.Object.Monument ~= nil then ts.Selection.Object.Monument.SetCheatUpgradeMicro() end");
 				ImGui::TextDisabled("Monument phases may need multiple presses.");
-				if (ImGui::Button("Complete all active expeditions##complete_expeditions", ImVec2(300.0f, 30.0f)))
-					sendCommand("ts.Expedition.SetCheatEndExpeditions()");
 				if (ImGui::Button("Complete current research##complete_research", ImVec2(300.0f, 30.0f)))
 					sendCommand("ts.Research.SetSkipCraftingTimeCheat()");
 				ImGui::TreePop();
 			}
-			if (ImGui::TreeNode("Weather"))
+			navigation.focus("Weather", true);
+            if (ImGui::TreeNode("Weather"))
 			{
 				if (ImGui::Button("Change##11")) { sendCommand("ts.Weather.SetChangeWind()"); }
 				ImGui::SameLine(90);
@@ -1980,7 +2553,8 @@ void Menu::Render(bool* p_open)
 			//
 			//	ImGui::TreePop();
 			//}
-			if (ImGui::TreeNode("Infection"))
+			navigation.focus("Infection", true);
+            if (ImGui::TreeNode("Infection"))
 			{
 				if (ImGui::Button("Burn##15")) { sendCommand("ts.Selection.Object.ShipIncident.CheatInfect(0)"); }
 				ImGui::SameLine(90);
@@ -2027,12 +2601,12 @@ void Menu::Render(bool* p_open)
 
 		}
 
-		ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("Tools"))
+		if (openPanel("Tools"))
 		{
-		if (ImGui::CollapsingHeader("MODDING TOOLS", 32))
+		navigation.focus("MODDING TOOLS", true);
+            if (ImGui::CollapsingHeader("MODDING TOOLS", 32))
 		{
 
 			if (ImGui::Button("Show/Hide Console")) { sendCommand("console.toggleVisibility()"); }
@@ -2046,12 +2620,17 @@ void Menu::Render(bool* p_open)
 				}
 			}
 		}
-		ImGui::EndTabItem();
 		}
 
-		if (ImGui::BeginTabItem("About"))
+		if (openPanel("Commands")) commands.panel();
+        if (openPanel("Diagnostics")) Diagnostics::panel(commands,MENU_VERSION,renderer,highlight);
+		if (openPanel("About"))
 		{
-			ImGui::Text("Anno 1800 Ultimate Mod Menu");
+			ImGui::SetNextItemWidth(220);
+            ImGui::SliderFloat("Opacity", &menuOpacity, 45, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetNextItemWidth(220);
+            ImGui::SliderFloat("UI scale", &uiScale, .75f, 2, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Text("Anno 1800 Ultimate Mod Menu " MENU_VERSION);
 			ImGui::TextDisabled("Built on the original Anno 1800 ImGui menu");
 			ImGui::Separator();
 			ImGui::Text("Menu development: NanuShark");
@@ -2059,23 +2638,43 @@ void Menu::Render(bool* p_open)
 			ImGui::Text("Compatibility updates: Nikolay Gekht");
 			ImGui::TextWrapped("Production XML reference: thanks to Codex101 for Production-Boosts-Updated and Slvrmane for the original Production Boosts mod. Their work helped inform this mod's FactoryBase cycle-time XML.");
 			ImGui::TextWrapped("Influence XML reference: thanks to Taludas for the Combined Influence Mod for Residences, which helped us identify the residence InfluenceSource setting. This mod uses its own implementation.");
-			ImGui::Spacing();
-			ImGui::TextWrapped("Press F7 to show or hide the menu.");
+			ImGui::Dummy(ImVec2(0, 4));
+			ImGui::Text("Press F%d to show or hide the menu.", toggleKey);
+            ImGui::SliderInt("Toggle key", &toggleKey, 1, 12, "F%d", ImGuiSliderFlags_AlwaysClamp);
+            const char* accents[] = {"Gold", "Ocean", "Jade"};
+            ImGui::Combo("Accent", &accent, accents, 3);
+            if (ImGui::Button("Reset controls")) {
+                accent = 0;
+                toggleKey = 7;
+                menuOpacity = 92;
+                uiScale = 1;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Save preferences")) {
+                auto save = [](const wchar_t* name, int value) {
+                    return !prefsPath.empty() && WritePrivateProfileStringW(L"Menu", name,
+                        std::to_wstring(value).c_str(), prefsPath.c_str());
+                };
+                prefsStatus = save(L"Accent", accent) && save(L"FunctionKey", toggleKey) && save(L"Opacity", int(menuOpacity + .5f))
+                    && save(L"Scale", int(uiScale * 100 + .5f)) ? "Saved to Anno1800Menu.ini" : "Could not save all preferences.";
+            }
+            ImGui::TextUnformatted(prefsStatus.c_str());
 			ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / ImGui::GetIO().Framerate, ImGui::GetIO().Framerate);
-			ImGui::EndTabItem();
 		}
-		ImGui::EndTabBar();
-		}
-
-		isWindowHovered = ImGui::IsWindowHovered(0);
-		isItemHovered = ImGui::IsAnyItemHovered();
+		ImGui::PopItemWidth();
+        ImGui::EndChild();
+        if (navigation.failed) ImGui::TextColored(ImVec4(1,.56f,.4f,1),"Could not save navigation preferences.");
+        else if (GetTickCount64()<navigation.noticeUntil) ImGui::TextColored(highlight,"%s",navigation.notice);
+        else commands.summary();
+        isWindowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+        isItemHovered = ImGui::IsAnyItemHovered();
 
 		ImGui::End();
 
 
 		///////////////////////////////////////////////////////////////////////////////// Start Mod Editor
 		if (showModEditor) {
-			
+
 			ImGui::Begin("File Editor", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_MenuBar);
 			ImGui::SetWindowSize(ImVec2(800, 600), ImGuiCond_FirstUseEver);
 			if (ImGui::BeginMenuBar())
@@ -2087,7 +2686,7 @@ void Menu::Render(bool* p_open)
 						fileDialog.Open();
 					}
 
-					if (ImGui::MenuItem("Save"))
+					if (ImGui::MenuItem("Save", nullptr, false, !currentFile.empty()))
 					{
 						savefile = true;
 					}
@@ -2096,7 +2695,7 @@ void Menu::Render(bool* p_open)
 						showModEditor = false;
 
 					ImGui::EndMenu();
-					
+
 				}
 				if (ImGui::BeginMenu("Edit"))
 				{
@@ -2165,7 +2764,7 @@ void Menu::Render(bool* p_open)
 					ImGui::EndMenu();
 
 
-					
+
 
 
 				}
@@ -2178,21 +2777,22 @@ void Menu::Render(bool* p_open)
 				ImGui::Text("No file selected. [File] -> [Open]");
 			}
 			else {
-				ImGui::Text(currentFile.c_str());
+				ImGui::TextUnformatted(currentFile.c_str());
 			}
 
-			//ImGui::Text(currentFile.c_str());
+			//ImGui::TextUnformatted(currentFile.c_str());
 
 			//editor.GetLanguageDefinitionName();
-			
 
+
+			ImGui::TextUnformatted(editorStatus.c_str());
 			editor.Render("TextEditor");
 
-			
+
 
 			ImGui::End();
 
-			
+
 		}
 		//////////////////////////////////////////////////////////////////////////////////// End Mod Editor
 
@@ -2205,22 +2805,26 @@ void Menu::Render(bool* p_open)
 		if (fileDialog.HasSelected())
 		{
 			//MessageBox(NULL, fileDialog.GetSelected().string().c_str(), "", MB_OK);
-			//fileEdit(fileDialog.GetSelected().string());	
-			currentFile = fileDialog.GetSelected().string();
-			fileEdit(currentFile);
+			//fileEdit(fileDialog.GetSelected().string());
+			fileEdit(fileDialog.GetSelected().string());
 			editor.SetLanguageDefinition(TextEditor::LanguageDefinition::CPlusPlus());
 			fileDialog.ClearSelected();
 		}
-	
+
 		if (savefile) {
 			//MessageBox(NULL, currentFile.c_str(), "", MB_OK);
-			auto textToSave = editor.GetText();
-			std::ofstream outfile(currentFile);
-			outfile << textToSave << std::endl;
-			outfile.close();
-			savefile = false;
+			const auto temp = currentFile + ".anno-" + std::to_string(GetTickCount64()) + ".tmp";
+            std::ofstream out(temp);
+            out << editor.GetText();
+            out.close();
+            if (out && MoveFileExA(temp.c_str(), currentFile.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                editorStatus = "Saved";
+            else {
+                DeleteFileA(temp.c_str());
+                editorStatus = "Save failed. Original preserved.";
+            }
+            savefile = false;
 		}
 		///////////////////////////////////////////////////////////////////////////////// End Open File
 
-		ImGui::Render();
 }

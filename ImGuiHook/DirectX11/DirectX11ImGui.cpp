@@ -28,14 +28,13 @@ namespace Process {
 namespace DirectX11Interface {
 	ID3D11Device* Device;
 	ID3D11DeviceContext* DeviceContext;
-	ID3D11RenderTargetView* RenderTargetView;
 }
 
-bool resizeWindow;
+
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 LRESULT APIENTRY WndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-	if (ShowMenu) {
+	if (ShowMenu && ((uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || (uMsg >= WM_KEYFIRST && uMsg <= WM_KEYLAST))) {
 		ImGui_ImplWin32_WndProcHandler(hwnd, uMsg, wParam, lParam);
 		if (menu.isWindowHovered) {
 			return true;
@@ -43,10 +42,6 @@ LRESULT APIENTRY WndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
 		if (menu.isItemHovered) {
 			return true;
 		}
-	}
-
-	if (uMsg == WM_SIZE) {
-		resizeWindow = true;
 	}
 
 	return CallWindowProc(Process::WndProc, hwnd, uMsg, wParam, lParam);
@@ -67,11 +62,6 @@ HRESULT APIENTRY MJPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT F
 			pSwapChain->GetDesc(&Desc);
 			WindowHwnd = Desc.OutputWindow;
 
-			ID3D11Texture2D* BackBuffer;
-			pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&BackBuffer);
-			DirectX11Interface::Device->CreateRenderTargetView(BackBuffer, NULL, &DirectX11Interface::RenderTargetView);
-			BackBuffer->Release();
-
 			ImGui_ImplWin32_Init(WindowHwnd);
 			ImGui_ImplDX11_Init(DirectX11Interface::Device, DirectX11Interface::DeviceContext);
 			ImGui_ImplDX11_CreateDeviceObjects();
@@ -81,33 +71,40 @@ HRESULT APIENTRY MJPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT F
 		}
 	}
 
-	if (resizeWindow) {
-		ID3D11Texture2D* BackBuffer;
-		pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&BackBuffer);
-		DirectX11Interface::Device->CreateRenderTargetView(BackBuffer, NULL, &DirectX11Interface::RenderTargetView);
-		BackBuffer->Release();
-
-		ImGui_ImplWin32_Init(WindowHwnd);
-		ImGui_ImplDX11_Init(DirectX11Interface::Device, DirectX11Interface::DeviceContext);
-		ImGui_ImplDX11_CreateDeviceObjects();
-
-		resizeWindow = false;
-	}
-
-	if (GetAsyncKeyState(VK_F7) & 1) ShowMenu = !ShowMenu;
+	if (!ImGui_Initialised) return oIDXGISwapChainPresent(pSwapChain, SyncInterval, Flags);
+    menu.Tick();
+	if (menu.TogglePressed()) ShowMenu = !ShowMenu;
 	ImGui_ImplDX11_NewFrame();
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 	//ImGui::GetIO().MouseDrawCursor = ShowMenu;
 	if (ShowMenu == true) {
 		//ImGui::ShowDemoWindow();
-		menu.Render(NULL);
+		menu.Render(NULL, "DirectX 11");
 	}
 	ImGui::EndFrame();
 	ImGui::Render();
-	DirectX11Interface::DeviceContext->OMSetRenderTargets(1, &DirectX11Interface::RenderTargetView, NULL);
-	ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-	return oIDXGISwapChainPresent(pSwapChain, SyncInterval, Flags);
+	if (ImGui::GetDrawData()->TotalVtxCount) {
+        ID3D11Texture2D* buffer = nullptr;
+        if (SUCCEEDED(pSwapChain->GetBuffer(0, IID_PPV_ARGS(&buffer)))) {
+            ID3D11RenderTargetView* target = nullptr;
+            HRESULT hr = DirectX11Interface::Device->CreateRenderTargetView(buffer, nullptr, &target);
+            buffer->Release();
+            if (SUCCEEDED(hr)) {
+                auto ctx = DirectX11Interface::DeviceContext;
+                ID3D11RenderTargetView* previous[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+                ID3D11DepthStencilView* depth = nullptr;
+                ctx->OMGetRenderTargets(ARRAYSIZE(previous), previous, &depth);
+                ctx->OMSetRenderTargets(1, &target, nullptr);
+                ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+                ctx->OMSetRenderTargets(ARRAYSIZE(previous), previous, depth);
+                for (auto view : previous) if (view) view->Release();
+                if (depth) depth->Release();
+                target->Release();
+            }
+        }
+    }
+    return oIDXGISwapChainPresent(pSwapChain, SyncInterval, Flags);
 }
 
 void APIENTRY MJDrawIndexed(ID3D11DeviceContext* pContext, UINT IndexCount, UINT StartIndexLocation, INT BaseVertexLocation) {
@@ -115,11 +112,11 @@ void APIENTRY MJDrawIndexed(ID3D11DeviceContext* pContext, UINT IndexCount, UINT
 }
 
 DWORD WINAPI MainThread(LPVOID lpParameter) {
-	Log("MainThread started, waiting for F7");
-	while (!GetAsyncKeyState(VK_F7) & 1) {
+	Log("MainThread started, waiting for menu key");
+	while (!menu.TogglePressed()) {
 		Sleep(1);
 	}
-	Log("F7 detected, waiting for game window focus");
+	Log("Menu key detected, waiting for game window focus");
 	bool WindowFocus = false;
 	while (WindowFocus == false) {
 		DWORD ForegroundWindowProcessID;

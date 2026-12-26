@@ -1,8 +1,8 @@
 # Ultimate Mod Menu Ship Upgrades
 
-This optional Anno 1800 content mod supplies the custom items used by the Ships tab in Ultimate Mod Menu.
+This Anno 1800 content mod (0.2.1) supplies the custom items used by the Ships tab in Ultimate Mod Menu.
 
-Copy this folder into the game's `Mods` directory and restart Anno 1800. Keep it installed alongside the matching menu DLL. In the Ships tab, select an upgrade tier and a zero-based cargo slot or socket index. **Put item in cargo slot** and **Equip item in socket** replace the selected slot/socket contents. **Add item to island storage** is a fallback that lets you transfer the item to a ship manually.
+Copy this folder into the game's `Mods` directory and restart Anno 1800. Keep it installed alongside the matching menu DLL. In the Ships tab, select an upgrade tier. **Add upgrade to cargo** requires free space. **Equip item in socket** replaces the contents of the selected socket. **Add item to island storage** is a fallback that lets you transfer the item to a ship manually.
 
 | Category | Tiers |
 | --- | --- |
@@ -14,4 +14,10 @@ The items use Anno's `VehicleItem` asset template and target combat ships, trade
 
 The matching menu also has selected-ship controls to enable/disable Anno's debug invulnerability flag and apply a full heal.
 
-The fleet-wide buff is disabled while its unlock trigger is reworked. Ship item upgrades remain available.
+## Fleet buff
+
+Install the whole folder for a new installation. The default fleet effect is configured for +50% movement speed, maximum health, regeneration and base damage and +100% cargo handling speed. It cannot stack with itself. Reapply after changing regions if necessary. Check a ship before and after enabling, then disable to compare. Individual invulnerability is separate. Damage and cargo modifiers only apply to ships with those capabilities.
+
+The trigger design draws on Cheat Keybinds by Serp. The personal-use GUIDs for the effect and controls are 9900200 and 9900211 through 9900213.
+
+With menu v2.6.0 or later, Fleet edits the bonuses in fleet.include.xml. Save, restart the game, then use Ships to activate the effect. Keep the file and its backup when updating. The menu can also store three equipment presets for delivery to your island.

@@ -10,7 +10,7 @@ DrawInstanced oDrawInstanced = NULL;
 typedef void(APIENTRY* DrawIndexedInstanced)(ID3D12GraphicsCommandList* dCommandList, UINT IndexCountPerInstance, UINT InstanceCount, UINT StartIndexLocation, INT BaseVertexLocation, UINT StartInstanceLocation);
 DrawIndexedInstanced oDrawIndexedInstanced = NULL;
 
-typedef void(APIENTRY* ExecuteCommandLists)(ID3D12CommandQueue* queue, UINT NumCommandLists, ID3D12CommandList* ppCommandLists);
+typedef void(APIENTRY* ExecuteCommandLists)(ID3D12CommandQueue* queue, UINT NumCommandLists, ID3D12CommandList* const* ppCommandLists);
 ExecuteCommandLists oExecuteCommandLists = NULL;
 
 //D3D12 Methods Table:
